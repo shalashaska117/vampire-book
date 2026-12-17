@@ -1,0 +1,55 @@
+\documentclass[11pt,a4paper,oneside,openany]{book}
+\input{style/preamble}
+\begin{document}
+\frontmatter
+\input{front/cover}
+\input{front/first-proof}
+\input{front/reading}
+\mainmatter
+
+\part{Logic}\label{part:logic}
+\input{chapters/logic/01-prop}
+\input{chapters/logic/02-fol}
+\input{chapters/logic/03-metatheory}
+\input{chapters/logic/04-normal}
+\input{chapters/logic/05-resolution}
+\input{chapters/logic/06-equality}
+\input{chapters/logic/07-superposition}
+\input{chapters/logic/08-simplification}
+\input{chapters/logic/09-extensions}
+\input{chapters/logic/10-models}
+\input{chapters/logic/11-languages}
+
+\part{Inside Vampire}\label{part:software}
+\input{chapters/implementation/12-vampire-intro}
+\input{chapters/implementation/13-running}
+\input{chapters/implementation/14-architecture}
+\input{chapters/implementation/15-datastructures}
+\input{chapters/implementation/16-preprocessing}
+\input{chapters/implementation/17-saturation-impl}
+\input{chapters/implementation/18-inferences}
+\input{chapters/implementation/19-indexing}
+\input{chapters/implementation/20-avatar}
+\input{chapters/implementation/21-theories}
+\input{chapters/implementation/22-hol}
+\input{chapters/implementation/23-fmb}
+\input{chapters/implementation/24-proofs}
+\input{chapters/implementation/25-portfolio}
+\input{chapters/implementation/26-testing}
+
+\part{Problems and options}\label{part:options}
+\input{chapters/options/27-capabilities}
+\input{chapters/options/28-key-options}
+\input{chapters/options/29-option-reference}
+
+\backmatter
+\chapter{Glossary of acronyms}\label{glossary}\hypertarget{glossary}{}
+\markboth{Glossary of acronyms}{}
+Every acronym in the text links here. Within a section, its first occurrence is spelled out in full.
+\printglossary
+
+\chapter{Vampire licence}
+\markboth{Vampire licence}{Vampire licence}
+\lstinputlisting[basicstyle=\ttfamily\small,frame=none,backgroundcolor=\color{white},literate={©}{{\copyright}}1]{THIRD_PARTY/Vampire-LICENCE.txt}
+\printindex
+\end{document}

@@ -1,0 +1,188 @@
+\chapter{Simplification rules}\label{ch:simplification}
+\chaptertoc
+
+Generating rules add clauses; \kwdef{simplification rules} replace or delete them. A simplification removes a clause that has become redundant (\cref{sec:lb-redundancy}), possibly adding a simpler one in its place. This chapter lists the simplifications every superposition prover uses.
+
+\section{Why simplification decides performance}\label{sec:lb-simp-why}
+
+\begin{example}[One problem, with and without demodulation]
+Prove $i(x\cdot y) \simeq i(y)\cdot i(x)$ from left identity, left inverse and associativity. Run the same problem three times. Fix the budget at 500 activations to remove the clock from the comparison.
+\begin{lstlisting}
+vampire -sa discount -av off -al 500 -stat full inverse.p
+vampire -sa discount -av off -al 500 -stat full -fd off inverse.p
+vampire -sa discount -av off -al 500 -stat full -fd off -fs off -fsr off inverse.p
+\end{lstlisting}
+\begin{center}
+\begin{tabular}{lrrr}
+\toprule
+Disabled rules & Activations started & Final passive & Result \\
+\midrule
+None beyond the common settings & 69 & 139 & Proof \\
+Forward demodulation & 500 & 98,421 & Limit \\
+Also forward subsumption and & & & \\
+\quad subsumption resolution & 500 & 125,956 & Limit \\
+\bottomrule
+\end{tabular}
+\end{center}
+Read the \code{Final passive clauses} counter. With rewriting enabled, many terms collapse to the same normal form. Without it, thousands of variants remain in the queue. Neither run that hit the limit settles the conjecture.
+\end{example}
+
+The general picture: generating inferences grow the clause set, simplification keeps it small and in normal form. A prover spends most of its time on simplification, and that time is what makes the remaining inferences useful.
+
+\section{Simplification and deletion are justified by redundancy}\label{sec:lb-simp-justified}
+
+\begin{keypoint}
+A clause may be deleted if it is redundant with respect to the clauses that remain. A clause $C$ may be replaced by $D$ if $D$ together with remaining clauses implies $C$ and makes $C$ redundant. Under these conditions the completeness theorem of \cref{sec:lb-saturation} still holds, because a fair derivation with redundancy deletion saturates up to redundancy. Every rule below is an instance of this principle; when a rule violates it, completeness can be lost even though soundness is never affected.
+\end{keypoint}
+
+Simplification comes in two directions:
+\begin{itemize}
+\item \kwdef{forward simplification}: a new clause is simplified using clauses already kept;
+\item \kwdef{backward simplification}: a new clause is used to simplify clauses already kept, which are then removed and possibly replaced.
+\end{itemize}
+Forward and backward describe data flow relative to the new clause, not logical direction.
+
+\section{Demodulation}\label{sec:lb-demodulation}
+
+\begin{definition}[Demodulation]
+\rul{Demodulation} rewrites a clause with a unit equation:
+\[
+\frac{l \simeq r \qquad C[l\sigma]}{C[r\sigma]}\qquad l\sigma \succ r\sigma,
+\]
+where $\sigma$ is a \emph{matching} substitution: it instantiates only the equation, not the clause. The premise $C[l\sigma]$ is deleted.
+\end{definition}
+
+Matching instead of unification is essential: the clause is rewritten as it is, never instantiated. The ordering condition makes rewriting terminate and ensures $C[r\sigma] \prec C[l\sigma]$.
+
+\subsection{The redundancy condition}\label{sec:lb-demod-condition}
+
+Deleting $C[l\sigma]$ is justified only if both $C[r\sigma]$ and the instance $l\sigma \simeq r\sigma$ are smaller than $C[l\sigma]$. The first follows from $l\sigma \succ r\sigma$. The second can fail in one case: $l\sigma$ is the whole bigger side of a positive equation in $C$, as in
+\[
+\frac{l \simeq r \qquad l\sigma \simeq t \lor C'}{r\sigma \simeq t \lor C'}
+\]
+with $t \prec r\sigma$. Then $l\sigma \simeq r\sigma$ is bigger than $l\sigma \simeq t$, and the deletion is not justified by redundancy. Two standard ways to keep it safe:
+\begin{itemize}
+\item \kwdef{encompassment}: allow the step if $l\sigma$ is a proper instance of $l$, that is $\sigma$ is not just a renaming; then the unit $l \simeq r$ is strictly more general and the step is redundant by a refined ordering;
+\item an \kwdef{ordering check}: allow the step if $(l \simeq r)\sigma \prec (l\sigma \simeq t)$, which holds when $r\sigma \prec t$.
+\end{itemize}
+
+\begin{invampire}[Demodulation]
+\opt{forward_demodulation} (\sopt{fd}): \texttt{all} (default), \texttt{preordered} (only equations oriented independently of the instance), \texttt{off}. \opt{backward_demodulation} (\sopt{bd}) takes the same values but defaults to \texttt{off}; many portfolio strategies switch it to \texttt{all} or \texttt{preordered}. \opt{demodulation_redundancy_check} (\sopt{drc}): \texttt{encompass} (default), \texttt{ordering}, \texttt{labeled}, \texttt{off} (fast, may lose completeness). Code: \file{Inferences/ForwardDemodulation.cpp}, \file{Inferences/BackwardDemodulation.cpp}, \file{Inferences/DemodulationHelper.cpp}.
+\end{invampire}
+
+\subsection{Ordered rewriting with unorientable equations}\label{sec:lb-ordered-rewriting}
+An incomparable unit such as commutativity $x\cdot y \simeq y \cdot x$ can still demodulate: the instance $b\cdot a \to a \cdot b$ is allowed when $b \cdot a \succ a \cdot b$ for that ground instance. This is \kw{ordered rewriting}; it normalises products to a fixed argument order without ever looping.
+
+\section{Subsumption}\label{sec:lb-subsumption}
+
+\begin{definition}[Subsumption]
+A clause $C$ \kwdef{subsumes} clause $D$ if there is a substitution $\sigma$ with $C\sigma \subseteq D$ as multisets. The subsumed clause $D$ is deleted.
+\end{definition}
+
+\begin{example}
+$P(x) \lor Q(f(x))$ subsumes $P(a) \lor Q(f(a)) \lor R(b)$ with $\sigma = \{x \mapsto a\}$. It does not subsume $P(a) \lor Q(f(b))$: one substitution must work for all literals.
+\end{example}
+
+The multiset condition matters: $P(x) \lor P(y)$ would subsume $P(a)$ under a set reading ($\sigma = \{x,y \mapsto a\}$), but $P(a)$ is its own factor and must not be deleted by its parent. Deciding subsumption is hard in general: it is \acs{NP}-complete (\acl{NP}), because it is a matching problem with variables shared between literals. Provers use indexing and pre-filters, and Vampire solves hard instances with a \ac{SAT} solver.
+
+\begin{invampire}[Subsumption]
+\opt{forward_subsumption} (\sopt{fs}, default on); \opt{backward_subsumption} (\sopt{bs}, values \texttt{off} (default), \texttt{on}, \texttt{unit\_only}). Forward subsumption and subsumption resolution are done together in \file{Inferences/ForwardSubsumptionAndResolution.cpp}, which encodes hard multi-literal matching problems for a \ac{SAT} solver (\folder{SATSubsumption/}). A code-tree based variant is \file{Inferences/CodeTreeForwardSubsumptionAndResolution.cpp}.
+\end{invampire}
+
+\section{Subsumption resolution}\label{sec:lb-subsumption-resolution}
+
+\begin{definition}[Subsumption resolution]
+\[
+\frac{L \lor C \qquad \neg L' \lor D}{D}\qquad L\sigma = L',\ C\sigma \subseteq D,
+\]
+and the second premise is deleted. (Also with the polarities exchanged.)
+\end{definition}
+
+The resolvent of the two premises is $D$ itself after instantiating only the first premise, and $D$ subsumes the second premise. So the second premise is replaced by a strictly shorter clause. Also called \kw{contextual literal cutting}.
+
+\begin{example}
+From $P(x) \lor Q(x)$ and $\neg P(a) \lor Q(a) \lor R$, subsumption resolution deletes $\neg P(a)$: the result is $Q(a) \lor R$.
+\end{example}
+
+The special case where the first premise is a unit is \kwdef{unit deletion}: a unit $L$ removes every literal $\neg L\sigma$ from every clause.
+
+\begin{invampire}
+\opt{forward_subsumption_resolution} (\sopt{fsr}, default on) and \opt{backward_subsumption_resolution} (\sopt{bsr}, default off). In the proof of \cref{sec:lb-languages-fool-example}, step 15 is a \texttt{forward\_subsumption\_resolution}.
+\end{invampire}
+
+\section{Subsumption demodulation}\label{sec:lb-subsumption-demodulation}
+
+\begin{definition}[Subsumption demodulation]
+\rul{Subsumption demodulation} rewrites with a non-unit equation $l \simeq r \lor C$ inside a clause $D$, when $C\sigma \subseteq D$ (the conditions of the equation are already in the clause being rewritten) and the usual ordering conditions hold.
+\end{definition}
+
+It generalises demodulation to conditional equations, which are common in program verification problems. Introduced by Gleiss, Kov\'acs and Rath (2020) in Vampire. Options \opt{forward_subsumption_demodulation} (\sopt{fsd}) and \opt{backward_subsumption_demodulation} (\sopt{bsd}), both off by default, code \file{Inferences/ForwardSubsumptionDemodulation.cpp}.
+
+\section{Tautology deletion}\label{sec:lb-tautology}
+
+\begin{definition}[Tautology]
+A clause is a \kwdef{tautology} if it is true in every structure. Syntactic tautologies are clauses containing a complementary pair $A$ and $\neg A$, or an equation $s \simeq s$.
+\end{definition}
+
+A tautology follows from the empty set, so it is redundant and is deleted. Cheap and always applied.
+
+\subsection{Equational tautologies}\label{sec:lb-eq-tautology}
+A clause like $a \not\simeq b \lor f(a) \simeq f(b)$ is also valid, but not syntactically. Detecting it needs \kw{congruence closure}: assume the negations of the negative literals ($a \simeq b$), close under congruence, and check whether a positive literal becomes true. Vampire does this with \opt{equational_tautology_removal} (default off), code \file{Inferences/EquationalTautologyRemoval.cpp} using \file{DP/SimpleCongruenceClosure.cpp}.
+
+\section{Trivial literal removal}\label{sec:lb-trivial}
+
+\begin{definition}[Trivial inequality removal and duplicate literal removal]
+\rul{Trivial inequality removal} deletes literals $s \not\simeq s$ from a clause. \rul{Duplicate literal removal} deletes repeated copies of the same literal.
+\end{definition}
+
+Both produce a clause that implies the original and is smaller, so the original is redundant. The final step of the proof in \cref{sec:lb-sup-example} is trivial inequality removal turning $sK0 \not\simeq sK0$ into the empty clause.
+
+\section{Condensation}\label{sec:lb-condensation}
+
+\begin{definition}[Condensation]
+If $C\sigma$ is a proper sub-multiset of $C$ after removing duplicate literals, and $C\sigma$ subsumes $C$, then $C$ is replaced by its \kwdef{condensation} $C\sigma$.
+\end{definition}
+
+\begin{example}
+$P(x) \lor P(a)$: with $\sigma = \{x \mapsto a\}$, $C\sigma = P(a) \lor P(a)$, which is $P(a)$ after duplicate removal, and $P(a)$ subsumes the original. The clause becomes $P(a)$. (Note: $P(x)\lor P(a)$ is equivalent to $\forall x\,P(x)\lor P(a)$, which is equivalent to $P(a)$.)
+\end{example}
+
+Condensation is a factor that subsumes its parent. Option \opt{condensation} (\sopt{cond}): \texttt{off} (default), \texttt{on}, \texttt{fast}; code \file{Inferences/Condensation.cpp}, \file{Inferences/FastCondensation.cpp}.
+
+\section{Associativity and commutativity}\label{sec:lb-ac}
+
+\ac{AC} symbols ($+$, $\cdot$, $\land$, set union, \dots) are a known weak point. Commutativity cannot be oriented, and associativity plus commutativity together generate every permutation and bracketing of a sum: a term with $n$ summands has exponentially many equal variants, all of which superposition can produce.
+
+Approaches:
+\begin{itemize}
+\item \kw{ordered rewriting} with commutativity and with the derived ``left-commutativity'' law $x\cdot(y\cdot z) \simeq y \cdot (x \cdot z)$, which together normalise any product to a sorted right-nested form;
+\item unification and orderings modulo \ac{AC} (\kw{AC-unification}), where the calculus works on equivalence classes of terms; complete but expensive, and not in Vampire's default setting;
+\item \kw{ground joinability}: delete an equation if all of its ground instances can be joined by ordered rewriting (Avenhaus, Hillenbrand, L\"ochner), which removes most \ac{AC} variants.
+\end{itemize}
+
+\begin{invampire}[Ground joinability]
+\opt{forward_ground_joinability} (\sopt{fgj}, default off) enables the ground joinability check. It uses the term ordering diagrams of \file{Kernel/TermOrderingDiagram.cpp} and partial orderings in \file{Kernel/PartialOrdering.cpp}. For arithmetic, the \ac{ALASCA} calculus builds \ac{AC} of $+$ into its normal forms instead (\cref{ch:theories}).
+\end{invampire}
+
+\section{Summary of the calculus}\label{sec:lb-calculus-summary}
+
+\begin{center}
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{@{}lXl@{}}
+\toprule
+Rule & Effect & Kind \\
+\midrule
+Superposition & Rewrite an eligible literal with a maximal equation, after unification & generating \\
+Equality resolution & Remove an eligible $s \not\simeq t$ whose sides unify & generating \\
+Equality factoring & Merge two positive equations whose big sides unify & generating \\
+Binary resolution & Resolve complementary eligible atoms & generating \\
+Factoring & Unify two positive eligible atoms & generating \\
+Demodulation & Rewrite with a smaller instance of a unit equation (matching) & simplifying \\
+Subsumption & Delete a clause that is an instance superset of another & deleting \\
+Subsumption resolution & Delete a literal using a clause that almost subsumes & simplifying \\
+Tautology deletion & Delete valid clauses & deleting \\
+Trivial inequality removal & Delete $s \not\simeq s$ & simplifying \\
+Condensation & Replace a clause by a factor that subsumes it & simplifying \\
+\bottomrule
+\end{tabularx}
+\end{center}

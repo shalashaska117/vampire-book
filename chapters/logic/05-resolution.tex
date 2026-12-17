@@ -1,0 +1,277 @@
+\chapter{Unification and resolution}\label{ch:resolution}
+\chaptertoc
+
+Resolution (Robinson 1965) is the first-order calculus that made automated theorem proving practical. Its key ingredient is unification: instead of guessing ground instances as Herbrand's theorem suggests, compute the most general instance that makes a rule applicable. Superposition (\cref{ch:superposition}) keeps this design and adds equality.
+
+\section{Substitutions}\label{sec:la-substitutions}
+
+\begin{definition}[Substitution]
+A \kwdef{substitution} $\sigma$ is a map from variables to terms that is the identity on all but finitely many variables. It is written $\{x_1 \mapsto t_1, \dots, x_n \mapsto t_n\}$. Its \kwdef{domain} is $\{x_1, \dots, x_n\}$. Applying $\sigma$ to a term, literal or clause, written $t\sigma$, replaces every variable $x_i$ simultaneously by $t_i$.
+\end{definition}
+
+\begin{definition}[Composition]
+$\sigma\tau$ is the substitution with $t(\sigma\tau) = (t\sigma)\tau$ for all $t$: first apply $\sigma$, then $\tau$. A substitution is \kwdef{idempotent} if $\sigma\sigma = \sigma$, which holds when no variable of the domain occurs in the range.
+\end{definition}
+
+\begin{example}
+$\sigma = \{x \mapsto f(y)\}$, $\tau = \{y \mapsto a\}$. $P(x, y)\sigma\tau = P(f(y), y)\tau = P(f(a), a)$. So $\sigma\tau = \{x \mapsto f(a), y \mapsto a\}$.
+\end{example}
+
+\section{Instances, variants and renaming apart}\label{sec:la-instances}
+
+\begin{definition}[Instance and variant]
+$t\sigma$ is an \kwdef{instance} of $t$; $t$ is \kwdef{more general} than $t\sigma$. A \kwdef{renaming} is a substitution that maps variables to distinct variables. Two expressions are \kwdef{variants} if each is a renaming of the other: $P(x, f(y))$ and $P(z, f(w))$ are variants.
+\end{definition}
+
+Clause variables are local to their clause (\cref{sec:la-clausal-form}). Before two clauses take part in one inference their variables must be made disjoint: \kwdef{renaming apart}.
+
+\begin{invampire}[Variable banks]
+Vampire does not copy clauses to rename them apart. \cls{Kernel::RobSubstitution} (\file{Kernel/RobSubstitution.hpp}) pairs each variable with a bank index (the \code{int index} arguments of \code{unify(TermList t1, int index1, TermList t2, int index2)}). Variable $x$ of the first premise and variable $x$ of the second premise are different because their indices differ.
+\end{invampire}
+
+\section{Unification and the most general unifier}\label{sec:la-mgu}
+
+\begin{definition}[Unifier and MGU]
+A \kwdef{unifier} of $s$ and $t$ is a substitution $\sigma$ with $s\sigma = t\sigma$. A unifier $\sigma$ is a \ac{MGU} if every unifier $\theta$ of $s$ and $t$ factors as $\theta = \sigma\tau$ for some $\tau$.
+\end{definition}
+
+\begin{theorem}[Unification theorem (Robinson 1965)]
+If two first-order terms are unifiable, they have an \ac{MGU}, unique up to renaming, and an algorithm computes it or reports failure.
+\end{theorem}
+
+\begin{example}
+$P(x, f(y))$ and $P(g(z), f(a))$: the \ac{MGU} is $\{x \mapsto g(z), y \mapsto a\}$. The unifier $\{x \mapsto g(b), y \mapsto a, z \mapsto b\}$ is an instance of it. $f(x)$ and $g(y)$ do not unify (different head symbols).
+\end{example}
+
+\section{A unification algorithm}\label{sec:la-unification-algorithm}
+
+The rule-based presentation of Martelli and Montanari (1982) works on a set of equations to solve. Start with $\{s \doteq t\}$ and apply the rules until none applies.
+
+\begin{center}
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{@{}p{0.2\textwidth}X@{}}
+\toprule
+Rule & Action \\
+\midrule
+Delete & remove $t \doteq t$ \\
+Decompose & replace $f(s_1,\dots,s_n) \doteq f(t_1,\dots,t_n)$ by $s_1 \doteq t_1, \dots, s_n \doteq t_n$ \\
+Conflict & $f(\dots) \doteq g(\dots)$ with $f \neq g$: fail \\
+Swap & replace $t \doteq x$, $t$ not a variable, by $x \doteq t$ \\
+Occurs check & $x \doteq t$ with $x$ occurring in $t$ and $t \neq x$: fail \\
+Eliminate & $x \doteq t$ with $x$ not in $t$: apply $\{x \mapsto t\}$ to all other equations, keep $x \doteq t$ \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+When no rule applies, the equations have the form $x_1 \doteq t_1, \dots, x_n \doteq t_n$ with distinct $x_i$ not occurring in any $t_j$. That set, read as a substitution, is the \ac{MGU}.
+
+\begin{example}[A unification trace]
+Unify $P(x, f(x), z)$ with $P(g(y), f(g(a)), y)$.
+\[
+\begin{array}{ll}
+\{P(x,f(x),z) \doteq P(g(y),f(g(a)),y)\} & \text{decompose} \\
+\{x \doteq g(y),\ f(x) \doteq f(g(a)),\ z \doteq y\} & \text{eliminate } x \\
+\{x \doteq g(y),\ f(g(y)) \doteq f(g(a)),\ z \doteq y\} & \text{decompose twice} \\
+\{x \doteq g(y),\ y \doteq a,\ z \doteq y\} & \text{eliminate } y \\
+\{x \doteq g(a),\ y \doteq a,\ z \doteq a\} & \text{done}
+\end{array}
+\]
+\ac{MGU}: $\{x \mapsto g(a), y \mapsto a, z \mapsto a\}$.
+\end{example}
+
+Complexity: with terms written as strings the \ac{MGU} can be exponentially large ($x_1 \doteq f(x_0, x_0), x_2 \doteq f(x_1, x_1), \dots$). With shared term graphs, unification runs in almost linear time (Martelli--Montanari) and even linear time (Paterson and Wegman 1978). Provers use a Robinson-style algorithm on shared terms with a lazily applied (triangular) substitution, which is fast on real inputs.
+
+\begin{invampire}
+First-order syntactic unification is \cls{RobSubstitution::unify} in \file{Kernel/RobSubstitution.cpp}; the occurs check is \code{RobSubstitution::occurs}. The substitution is kept in triangular form (bindings may refer to other bound variables) and is undone by backtracking, which the indexes use while they search for partners. \file{Kernel/UnificationWithAbstraction.cpp} implements \ac{UWA}, a variant for theories (\cref{ch:theories}).
+\end{invampire}
+
+\section{The occurs check}\label{sec:la-occurs}
+
+\begin{definition}[Occurs check]
+The \kwdef{occurs check} rejects an equation $x \doteq t$ when $x$ occurs in $t$ and $t \neq x$.
+\end{definition}
+
+$x \doteq f(x)$ has no solution among finite terms: any solution would be a term equal to a proper subterm of itself. Without the check, a prover would ``unify'' $P(x, x)$ with $P(y, f(y))$ and derive unsound conclusions. Prolog omits the check for speed; theorem provers never do.
+
+\section{Matching}\label{sec:la-matching}
+
+\begin{definition}[Matching]
+$s$ \kwdef{matches} $t$ if there is $\sigma$ with $s\sigma = t$; only the variables of $s$ are instantiated, and the variables of $t$ are treated as constants.
+\end{definition}
+
+Matching is one-directional: $f(x, a)$ matches $f(g(y), a)$ with $\{x \mapsto g(y)\}$, but $f(g(y), a)$ does not match $f(x, a)$. Simplification needs matching, not unification: rewriting $t$ with an equation $l = r$ requires an instance of $l$ to be \emph{equal to} a subterm of $t$, without instantiating $t$. Subsumption (\cref{ch:simplification}) needs matching of a whole clause into another clause.
+
+\begin{invampire}
+\file{Kernel/Matcher.cpp} matches terms and literals. \file{Kernel/MLMatcher.cpp} solves multi-literal matching for subsumption, and \folder{SATSubsumption/} solves the same problem with a small \ac{SAT} encoding.
+\end{invampire}
+
+\section{Generalization}\label{sec:la-generalization}
+
+Unification finds a common instance; \kwdef{anti-unification} finds a common generalization. The least general generalization of $f(a, g(a))$ and $f(b, g(b))$ is $f(x, g(x))$ (Plotkin 1970, Reynolds 1970). Term indexes store generalizations of the terms they hold, so that one comparison at an inner node rules out many stored terms at once (\cref{ch:indexing}).
+
+\section{Binary resolution}\label{sec:la-binary-resolution}
+
+\begin{definition}[Binary resolution]
+\[ \frac{C \lor A \qquad D \lor \neg B}{(C \lor D)\sigma}\;(\text{\rul{binary resolution}}),\qquad \sigma = \mathrm{mgu}(A, B), \]
+where the premises are renamed apart. $A$ and $\neg B$ are the literals \kwdef{resolved upon}.
+\end{definition}
+
+\begin{example}
+From $\neg P(x) \lor Q(f(x))$ and $P(g(y)) \lor R(y)$: unify $P(x)$ with $P(g(y))$, $\sigma = \{x \mapsto g(y)\}$. Resolvent: $Q(f(g(y))) \lor R(y)$.
+\end{example}
+
+\section{Factoring}\label{sec:la-factoring}
+
+\begin{definition}[Factoring]
+\[ \frac{C \lor A \lor B}{(C \lor A)\sigma}\;(\text{\rul{factoring}}),\qquad \sigma = \mathrm{mgu}(A, B), \]
+for two literals $A, B$ of the same sign in one clause.
+\end{definition}
+
+\begin{example}[Why factoring is needed]
+$S = \{\, P(x) \lor P(y),\ \neg P(u) \lor \neg P(v) \,\}$ is unsatisfiable. Binary resolution alone only produces two-literal clauses such as $P(x) \lor \neg P(v)$, never $\square$. Factoring the first clause gives $P(x)$, the second gives $\neg P(u)$, and one resolution step gives $\square$.
+\end{example}
+
+\section{Soundness of resolution}\label{sec:la-resolution-soundness}
+
+Both rules are sound. For resolution: a model of the premises satisfies every instance of them, in particular $(C \lor A)\sigma$ and $(D \lor \neg B)\sigma$; since $A\sigma = B\sigma$, for each assignment one of $C\sigma$, $D\sigma$ holds. For factoring: $(C \lor A)\sigma$ is the instance $(C \lor A \lor B)\sigma$ with a duplicate literal removed.
+
+\section{The lifting lemma}\label{sec:la-lifting}
+
+\begin{theorem}[Lifting lemma]
+Let $C'$ and $D'$ be ground instances of clauses $C$ and $D$, and let $E'$ be a ground resolvent of $C'$ and $D'$. Then $C$ and $D$ (after factoring) have a resolvent $E$ of which $E'$ is an instance.
+\end{theorem}
+
+Every ground refutation, which exists by Herbrand's theorem, can therefore be lifted step by step to a first-order refutation. The \ac{MGU} is what makes this work: being most general, it never commits to more than the ground step needs.
+
+\section{Refutational completeness of resolution}\label{sec:la-resolution-completeness}
+
+\begin{theorem}[Robinson 1965]
+Binary resolution with factoring is sound and refutationally complete: a set of clauses is unsatisfiable if and only if $\square$ can be derived from it.
+\end{theorem}
+
+Proof sketch: if $S$ is unsatisfiable, Herbrand's theorem gives a finite unsatisfiable set of ground instances; propositional resolution refutes it; the lifting lemma turns that ground refutation into a first-order one.
+
+\begin{keypoint}[Completeness needs fairness]
+The theorem says a refutation exists. A prover finds it only if its search is \kwdef{fair}: every inference that remains possible is eventually performed (or made unnecessary by redundancy). The given-clause loop guarantees fairness by mixing age-based and weight-based clause selection (\cref{ch:superposition,ch:saturation-impl}).
+\end{keypoint}
+
+\section{Ordered resolution and literal selection}\label{sec:la-ordered-resolution}
+
+Unrestricted resolution generates a huge number of clauses. Two refinements cut it down and keep completeness.
+
+\begin{definition}[Ordered resolution with selection]
+Fix a well-founded \kw{ordering} $\succ$ on ground atoms, lifted to literals and to non-ground terms. A \kwdef{selection function} may choose a set of negative literals in each clause. Resolution and factoring are then allowed only on \kwdef{eligible} literals: a selected literal, or, if nothing is selected, a literal that is maximal in its clause after applying the \ac{MGU}.
+\end{definition}
+
+\begin{theorem}[Bachmair and Ganzinger]
+Ordered resolution with selection is refutationally complete for any admissible ordering and any selection function that selects only negative literals, and it stays complete when redundant clauses are deleted.
+\end{theorem}
+
+\begin{example}
+Ordering with $Q \succ P$. In $\neg P(x) \lor Q(x)$ the maximal literal is $Q(x)$; with nothing selected, only $Q(x)$ may be resolved upon. If the selection function selects $\neg P(x)$, then only $\neg P(x)$ may be. Either way, one literal per clause takes part instead of two.
+\end{example}
+
+\begin{invampire}[Literal selection]
+\opt{selection} (\sopt{s}, default 10) chooses the selection function. Value 0 selects everything and 1 selects the maximal literals. Values 2, 3, 4, 10 and 11 (lookahead) are complete, because they pick the best literal among the maximal ones by different criteria. Values 1002, 1003, 1004, 1010, 1011 and 1666 are incomplete versions that drop that restriction; 666 is random. A negated value treats negative non-equality literals as positive and vice versa. Implementations: \file{Kernel/LiteralSelector.cpp}, \file{Kernel/MaximalLiteralSelector.cpp}, \file{Kernel/LookaheadLiteralSelector.cpp}, \file{Kernel/BestLiteralSelector.hpp}, \file{Kernel/SpassLiteralSelector.cpp}, \file{Kernel/ELiteralSelector.cpp}. Binary resolution itself is \file{Inferences/BinaryResolution.cpp}, toggled by \opt{binary_resolution} (\sopt{br}, default on); factoring is \file{Inferences/Factoring.cpp}.
+\end{invampire}
+
+\section{Set of support}\label{sec:la-sos}
+
+\begin{definition}[Set of support]
+Split the clauses into a \kwdef{set of support} $T$ and the rest $S \setminus T$. Forbid inferences whose premises all come from $S \setminus T$. If $S \setminus T$ is satisfiable, the strategy remains complete (Wos, Robinson, Carson 1965).
+\end{definition}
+
+The usual choice: $T$ is the clauses from the negated conjecture. The axioms are assumed consistent, so inferences among axioms alone are pointless for a proof of the goal.
+
+\begin{invampire}
+\opt{sos} (\sopt{sos}, default \code{off}) puts axiom clauses directly into the active set without inferences among them. \code{on} uses the goal-affinity threshold \opt{sos_affinity_threshold}; \code{theory} applies it to theory axioms that Vampire itself added. \cls{Options::complete} treats any \opt{sos} other than \code{off} as incomplete, since Vampire's calculus and simplifications do not satisfy the classical assumptions.
+\end{invampire}
+
+\section{Hyperresolution and unit-resulting resolution}\label{sec:la-hyper-urr}
+
+\begin{definition}[Hyperresolution]
+\kwdef{Hyperresolution} resolves a clause with $n$ negative literals (the nucleus) against $n$ positive clauses (the electrons) in one step, producing a positive clause. Intermediate resolvents are never stored.
+\end{definition}
+
+\begin{definition}[Unit-resulting resolution]
+\ac{URR} resolves a clause with $n$ literals against $n-1$ unit clauses simultaneously, leaving a single literal: the conclusion is a unit clause (or $\square$ if all $n$ literals are resolved).
+\end{definition}
+
+\begin{example}[URR]
+Nucleus $\neg P(x) \lor \neg Q(x) \lor R(x)$, units $P(a)$ and $Q(a)$. One \ac{URR} step gives $R(a)$.
+\end{example}
+
+\begin{invampire}
+Vampire implements \ac{URR} in \file{Inferences/URResolution.cpp}, controlled by \opt{unit_resulting_resolution} (\sopt{urr}): \code{off} (default), \code{ec_only} (derive only empty clauses), \code{on}, and \code{full} (complete also under \ac{AVATAR}). There is no general hyperresolution rule; the name appears only in special places, such as the acyclicity rule for term algebras and multi-occurrence \opt{predicate_elimination}.
+\end{invampire}
+
+\section{A complete refutation, as Vampire prints it}\label{sec:la-full-refutation}
+
+\begin{example}[Proof by cases]
+Every $x$ satisfies $p$ or $q$; both $p(x)$ and $q(x)$ imply $r(f(x))$. Conjecture: something satisfies $r$.
+\lstinputlisting{examples/p1a-refute.p}
+Clauses after negating the conjecture: $C_9 = q(x) \lor p(x)$, $C_{10} = r(f(x)) \lor \neg p(x)$, $C_{11} = r(f(x)) \lor \neg q(x)$, $C_{12} = \neg r(y)$. By hand:
+\begin{enumerate}
+\item resolve $C_{11}$ with $C_{12}$, $\sigma = \{y \mapsto f(x)\}$: $\neg q(x)$;
+\item resolve $C_{10}$ with $C_{12}$: $\neg p(x)$;
+\item resolve $C_9$ with $\neg q(x)$ (renamed apart): $p(x)$;
+\item resolve $p(x)$ with $\neg p(x)$: $\square$.
+\end{enumerate}
+\end{example}
+
+Run \code{vampire p1a-refute.p} with the default settings. Read the proof from the last clause back to its parents.
+\begin{lstlisting}
+% SZS status Theorem for p1a-refute
+% SZS output start Proof for p1a-refute
+1. ! [X0] : (p(X0) | q(X0)) [input either "p1a-refute.p"]
+2. ! [X0] : (p(X0) => r(f(X0))) [input p_gives_r "p1a-refute.p"]
+3. ! [X0] : (q(X0) => r(f(X0))) [input q_gives_r "p1a-refute.p"]
+4. ? [X0] : r(X0) [input_conjecture goal "p1a-refute.p"]
+5. ~ ? [X0] : r(X0) [conjecture_negation 4]
+6. ! [X0] : (r(f(X0)) | ~p(X0)) [ennf_transformation 2]
+7. ! [X0] : (r(f(X0)) | ~q(X0)) [ennf_transformation 3]
+8. ! [X0] : ~r(X0) [ennf_transformation 5]
+9. q(X0) | p(X0) [cnf_transformation 1]
+10. r(f(X0)) | ~p(X0) [cnf_transformation 6]
+11. r(f(X0)) | ~q(X0) [cnf_transformation 7]
+12. ~r(X0) [cnf_transformation 8]
+13. ~q(X0) [forward_subsumption_resolution 11,12]
+14. ~p(X0) [forward_subsumption_resolution 10,12]
+15. p(X0) [resolution 9,13]
+16. $false [forward_subsumption_resolution 15,14]
+% SZS output end Proof for p1a-refute
+\end{lstlisting}
+
+How to read it. Each line is a numbered unit, its formula, and in brackets the rule and the parent numbers. Lines 1 to 4 are the input. Line 5 is the negated conjecture (\cref{sec:la-refutational}). Lines 6 to 8 are the \ac{ENNF} step and lines 9 to 12 the clausification (\cref{ch:normal}). Lines 13, 14 and 16 are steps 1, 2 and 4 of the hand proof, done by \rul{subsumption resolution}: when a unit clause such as $\neg r(x)$ matches a literal's complement in another clause, that literal can be deleted from the other clause and the shortened clause \emph{replaces} it. This is a simplification, not a generating inference (\cref{ch:simplification}). Line 15 is an ordinary \rul{binary resolution}. \texttt{\$false} is the empty clause $\square$. Proof output is covered in \cref{ch:proofs}.
+
+\begin{example}[Factoring in Vampire's output]
+For the clauses $p(x) \lor p(y)$ and $\neg p(u) \lor \neg p(v)$ of \cref{sec:la-factoring}, Vampire (with \ac{AVATAR} off, \soptval{av}{off}) prints:
+\begin{lstlisting}
+1. p(X0) | p(X1) [input]
+2. ~p(X1) | ~p(X0) [input]
+3. p(X0) [factoring 1]
+5. ~p(X0) | p(X2) [resolution 2,1]
+6. ~p(X0) [forward_subsumption_resolution 5,2]
+8. $false [forward_subsumption_resolution 6,3]
+\end{lstlisting}
+The answer is \szs{Unsatisfiable}, not \szs{Theorem}: the input is a set of clauses with no conjecture.
+\end{example}
+
+\section{Why equality needs more than resolution}\label{sec:la-equality-bridge}
+
+Resolution treats $=$ as an ordinary predicate, so equality must be axiomatised (\cref{sec:la-equality}). That works in principle and fails in practice:
+\begin{itemize}
+\item The congruence axioms add one clause per symbol, each with many literals: $x_1 \neq y_1 \lor \dots \lor x_n \neq y_n \lor f(x_1,\dots,x_n) = f(y_1,\dots,y_n)$.
+\item Symmetry and transitivity resolve with everything. Transitivity alone, $x \neq y \lor y \neq z \lor x = z$, generates unboundedly many chains: from $a = b$, $b = c$, $c = d$ it derives $a = c$, $b = d$, $a = d$, and so on, in every combination.
+\item Nothing distinguishes useful directions: replacing $b$ by $a$ and $a$ by $b$ are both explored, forever.
+\end{itemize}
+
+\begin{example}[A trivial equality problem made hard]
+From $a = b$ and $P(a)$ prove $P(b)$. With axioms, resolution needs the congruence clause $x \neq y \lor \neg P(x) \lor P(y)$: resolving with $a = b$ and $P(a)$ gives $P(b)$. Easy here; but every one of the three clauses can also resolve with symmetry, transitivity and reflexivity, and the search space explodes long before the interesting step on realistic problems.
+\end{example}
+
+The fix is to build equality into the calculus: replace equals by equals directly (paramodulation), and only in one direction, from larger to smaller terms, given by a term ordering (superposition). \Cref{ch:equality,ch:superposition} develop that calculus, which is the heart of Vampire.
+
+\begin{keypoint}[From this chapter to Vampire]
+Vampire's calculus is superposition, which contains ordered resolution and factoring as its non-equational part. Everything in this chapter carries over: renaming apart, \acp{MGU}, matching for simplification, literal selection, fairness and the role of redundancy.
+\end{keypoint}

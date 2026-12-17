@@ -1,0 +1,60 @@
+\chapter*{Run a proof and find a countermodel}\label{first-proof}
+\addcontentsline{toc}{chapter}{Run a proof and find a countermodel}
+\markboth{First proof}{First proof}
+
+Suppose every object with property $p$ has property $q$. Given $p(a)$, does $q(a)$ follow?
+Start with \code{examples/rule.p}. The first two lines give the premises. The last line asks Vampire to prove the conclusion.
+\lstinputlisting{examples/rule.p}
+Read \texttt{![X]} as "for every $X$" and \texttt{=>} as "implies". Uppercase $X$ is a variable. Lowercase $a$ names an object.
+
+\section*{Read the proof backwards}
+Install \href{https://github.com/vprover/vampire/releases}{Vampire} or build it from source (\cref{sec:sa-build}). Run these commands from the root of the \href{https://github.com/shalashaska117/vampire-book}{book repository}, with \code{vampire} on the executable search path.
+\begin{lstlisting}
+vampire examples/rule.p
+\end{lstlisting}
+Find \szs{Theorem}. Skip to the last line of the proof and follow its parent numbers. In this build the last five clauses are
+\begin{lstlisting}
+7. ~p(X0) | q(X0) [cnf_transformation 6]
+8. p(a) [cnf_transformation 2]
+9. ~q(a) [cnf_transformation 5]
+10. q(a) [resolution 7,8]
+11. $false [forward_subsumption_resolution 10,9]
+\end{lstlisting}
+Line 11 is the empty clause, the square on the cover. Lines 10 and 9 contradict each other. Where did the negative literal come from? Vampire negated the conjecture. To recover line 10, substitute $a$ for $X0$ in line 7 and use line 8 to eliminate $\neg p(a)$. The only remaining literal is $q(a)$.
+
+\section*{Reverse the question}
+Keep the implication. Exchange the fact and the conjecture, as in \code{examples/converse.p}.
+\lstinputlisting{examples/converse.p}
+\begin{lstlisting}
+vampire examples/converse.p
+\end{lstlisting}
+The result is \szs{CounterSatisfiable}. Check it by hand on a domain containing just $a$. Set $q(a)$ to true and $p(a)$ to false. The implication holds because its premise is false. Both axioms hold, yet the conjecture fails.
+
+\section*{Check what the proof depends on}
+A proof can succeed for the wrong reason. Before adding more axioms, check whether the current ones are consistent. Remove the conjecture from the first problem and run the two remaining lines.
+\lstinputlisting{examples/premises.p}
+\begin{lstlisting}
+vampire examples/premises.p
+\end{lstlisting}
+Vampire reports \szs{Satisfiable}. Take a one-element domain again. This time set both $p(a)$ and $q(a)$ to true. This interpretation satisfies the premises. It also explains why the proof needed the negated conjecture to produce a contradiction.
+
+Now introduce a conflicting premise. Predict whether the proof will mention $q$.
+\lstinputlisting{examples/inconsistent.p}
+\begin{lstlisting}
+vampire examples/inconsistent.p
+\end{lstlisting}
+The status is \szs{ContradictoryAxioms}. Read the parents of the empty clause.
+\begin{lstlisting}
+7. p(a) [cnf_transformation 1]
+8. ~p(a) [cnf_transformation 2]
+9. $false [forward_subsumption_resolution 7,8]
+\end{lstlisting}
+The refutation uses only the first two lines of the input. Changing the conjecture would leave that contradiction intact. Check the conflicting premises before interpreting the result as evidence for $q(a)$.
+
+\section*{Try a variation}
+Keep the original rule and replace the fact by $\neg q(a)$. Can $\neg p(a)$ be proved? First find an assignment that makes the premises true and the conjecture false, or explain why none exists.
+
+\lstinputlisting{examples/contraposition.p}
+\begin{example}[Solution]
+A counterexample would require $p(a)$ to hold. The rule would then force $q(a)$, contradicting the new fact. This argument by contraposition uses the same implication as the first proof. Reversing the implication, as in the countermodel above, would change the problem.
+\end{example}

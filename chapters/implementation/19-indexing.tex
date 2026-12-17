@@ -1,0 +1,116 @@
+\chapter{Term indexing}\label{ch:indexing}
+\chaptertoc
+\sloppy
+
+\section{Why a prover needs indexes}\label{sec:sb-why-indexing}
+
+\begin{definition}[Term index]
+A \kwdef{term index} is a data structure over a large set of stored terms (or literals, or clauses) that, given a query term, quickly returns the stored terms in a given relation to it, together with the substitution that witnesses the relation.
+\end{definition}
+
+Each inference needs partners. When a clause is activated, superposition needs every active subterm that unifies with a maximal side of its equations; forward demodulation needs every stored equation whose left side matches a subterm of the new clause. Comparing against all stored clauses one by one is hopeless at hundreds of thousands of clauses. With indexes, the prover spends most of its time on inferences that actually apply.
+
+There are four retrieval problems. For a query $t$ and stored terms $s$:
+
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}p{0.2\textwidth}p{0.25\textwidth}X@{}}
+\toprule
+\textbf{Retrieval} & \textbf{Condition} & \textbf{Used by} \\
+\midrule
+\kw{unifiable terms} & $s\sigma = t\sigma$ for some $\sigma$ & superposition, binary resolution, equality factoring \\
+\kw[instance retrieval]{instances} & $s = t\sigma$ & backward demodulation, backward subsumption \\
+\kw[generalisation retrieval]{generalisations} & $s\sigma = t$ & forward demodulation, forward subsumption \\
+\kw[variant retrieval]{variants} & $s\sigma = t$, $\sigma$ a renaming & \ac{AVATAR} component lookup, duplicate checks \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{keypoint}[Indexing is part of correctness]
+An index that misses an eligible partner silently loses inferences, and with them completeness. A stale entry can point to a deleted clause. A known case is an example of the first kind: with the \code{CONSTANT} mode of unification with abstraction, the index failed to return an identical rational constant that direct unification accepts.
+\end{keypoint}
+
+\section{Substitution trees}\label{sec:sb-substitution-trees}
+
+\begin{definition}[Substitution tree]
+A \kwdef{substitution tree} (Graf, 1995) stores terms as a tree of substitutions. The root binds a special variable to the most general common shape of all stored terms; each child refines it with further bindings; each leaf, composed with the substitutions on its path, gives exactly one stored term.
+\end{definition}
+
+\begin{example}
+Store $f(a,x)$ and $f(b,c)$. The root binds $*_0 \mapsto f(*_1,*_2)$. One child binds $*_1 \mapsto a, *_2 \mapsto x$; the other binds $*_1 \mapsto b, *_2 \mapsto c$. A query $f(y,c)$ walks the root, then tries both children: unifying $y$ with $a$ and $c$ with $x$ succeeds, as does $y$ with $b$ and $c$ with $c$. The retrieval returns both terms and their unifiers, and never looks at terms whose top symbol is not $f$.
+\end{example}
+
+Retrieval is a backtracking traversal that unifies (or matches) the query against the bindings on the way down. The same tree answers unification and instance queries. Vampire's implementation is \file{Indexing/SubstitutionTree.hpp} and its \code{_impl}, \code{_Nodes} and \code{_FastInst} companions; the file header says it dates from 2008. Query and stored variables live in different \kw[variable bank]{variable banks} (\code{subsTreeQueryBank}, \code{subsTreeInternalBank}) so a variable \code{X0} of the query never clashes with \code{X0} of a stored clause. \cls{TermSubstitutionTree} and \cls{LiteralSubstitutionTree} wrap the tree for terms and literals; the second also handles complementary literals and the symmetry of equality.
+
+\section{Code trees}\label{sec:sb-code-trees}
+
+\begin{definition}[Code tree]
+A \kwdef{code tree} (Voronkov, 1995) compiles each stored term into a small matching program. Programs of different terms share their common prefixes, so one run over the tree tests a query against all stored terms at once. Code trees answer \emph{generalisation} queries: which stored terms match the query.
+\end{definition}
+
+A stored term is flattened into a sequence of instructions. The instruction set in \file{Indexing/CodeTree.hpp} is:
+
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}p{0.27\textwidth}X@{}}
+\toprule
+\textbf{Instruction} & \textbf{Meaning} \\
+\midrule
+\code{CHECK_FUN} & the next query position holds this function symbol \\
+\code{ASSIGN_VAR} & bind a stored variable to the query subterm at this position (first occurrence) \\
+\code{CHECK_VAR} & the query subterm here equals the one already bound to this variable (repeated occurrence) \\
+\code{CHECK_GROUND_TERM} & Optional pointer comparison for ground terms. Disabled in this build. \\
+\code{SEARCH_STRUCT} & branch on the symbol at this position instead of trying alternatives one by one \\
+\code{LIT_END} & end of one literal of a stored clause \\
+\code{SUCCESS_OR_FAIL} & success with the stored data, or failure if empty \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Each operation also has an \emph{alternative} pointer: when it fails, execution continues there, which is how one tree encodes many programs.
+
+The query uses a different representation. In \file{Kernel/FlatTerm.hpp}, each \cls{FlatTerm::Entry} holds the term, its symbol or literal header, a subtree size and an expansion flag. Variables carry \code{UINT_MAX} in the symbol field. To skip $h(b)$ after binding a variable, advance by its size, two entries. To inspect the argument, call \code{FlatTerm::expand} first. This lets a match skip an entire subtree without filling in all its entries.
+
+\begin{example}[Compiling $f(x, g(a), x)$]
+In preorder the term is $f$, $x$, $g$, $a$, $x$. The program is: \code{CHECK_FUN f}; \code{ASSIGN_VAR 0}; \code{CHECK_FUN g}; \code{CHECK_FUN a}; \code{CHECK_VAR 0}; \code{SUCCESS}. On the query $f(h(b), g(a), h(b))$ every step succeeds, and the binding $x \mapsto h(b)$ is the matcher. On $f(c, g(a), d)$ the \code{CHECK_VAR} fails, and execution jumps to the alternative.
+\end{example}
+
+\begin{invampire}[Who uses code trees]
+\cls{CodeTreeTIS} (terms) and \cls{CodeTreeLIS} (literals) in \file{Indexing/CodeTreeInterfaces.hpp} implement generalisation retrieval. \cls{DemodulationLHSIndex}, the forward demodulation index, is a code tree. \cls{CodeTreeSubsumptionIndex} with \cls{ClauseCodeTree} compiles whole clauses for forward subsumption: a clause program matches literal after literal, with \code{LIT_END} between them, and backtracks over the order in which query literals are tried. \cls{FwSubsSimplifyingLiteralIndex} and \cls{FSDLiteralIndex} are code-tree literal indexes. Non-generalising indexes (unification and instances) use substitution trees.
+\end{invampire}
+
+\section{The indexes Vampire maintains}\label{sec:sb-index-list}
+
+All index types are registered in \file{Indexing/IndexManager.cpp}. ``Generating'' indexes follow the active set; ``simplifying'' indexes follow the simplifying container (active in DISCOUNT, active plus passive in Otter and \ac{LRS}).
+
+\begin{longtable}{@{}p{0.36\textwidth}p{0.13\textwidth}p{0.43\textwidth}@{}}
+\toprule
+\textbf{Index} & \textbf{Kind} & \textbf{Contents and users} \\
+\midrule\endhead
+\cls{SuperpositionSubtermIndex} & generating & non-variable subterms of selected literals; superposition into them \\
+\cls{SuperpositionLHSIndex} & generating & maximal sides of selected positive equalities; superposition from them \\
+\cls{BinaryResolutionIndex} & generating & selected literals; binary resolution \\
+\cls{UnitClauseLiteralIndex}, \cls{NonUnitClauseLiteralIndex} & both & unit and non-unit literals for unit-resulting resolution and subsumption resolution \\
+\cls{DemodulationLHSIndex} & simplifying & left sides of unit equations; forward demodulation (code tree) \\
+\cls{DemodulationSubtermIndex} & simplifying & subterms of stored clauses; backward demodulation (instances) \\
+\cls{CodeTreeSubsumptionIndex} & simplifying & whole clauses; forward subsumption \\
+\cls{FwSubsSimplifyingLiteralIndex} & simplifying & literals for \ac{SAT}-based forward subsumption \\
+\cls{BackwardSubsumptionIndex} & simplifying & literals; backward subsumption \\
+\cls{FSDLiteralIndex}, \cls{RewriteRuleIndex} & simplifying & subsumption demodulation, literal rewriting \\
+\cls{InductionTermIndex}, \cls{StructInductionTermIndex} & generating & induction terms (\cref{sec:sb-induction}) \\
+\cls{AcyclicityIndex} & generating & constructor chains for datatype acyclicity \\
+\cls{UnitIntegerComparisonLiteralIndex} & generating & integer bounds for integer induction \\
+\ac{ALASCA} indexes & both & sides of arithmetic literals for \ac{ALASCA} rules \\
+\bottomrule
+\end{longtable}
+
+\section{IndexManager and index life cycle}\label{sec:sb-index-manager}
+
+\cls{Indexing::IndexManager} hands indexes to inference engines on request. \code{get<IndexType, isGenerating>()} returns a shared pointer to the one instance of that index, creating it if needed and attaching it to the right container. The manager keeps only a \code{std::weak_ptr}, so an index lives exactly as long as some engine holds it, and an unused rule costs no index maintenance. Each index type has one static slot, declared with the \code{GEN_INDEX_IMPL} or \code{SIMP_INDEX_IMPL} macro.
+
+An attached index subscribes to its container's add and remove events and calls its own \code{handleClause(c, adding)}, which inserts or removes the relevant terms or literals. This is why clause removal during activation is postponed (\cref{sec:sb-one-step}): removing a clause triggers index updates, which is not allowed while an index is being traversed.
+
+\section{SAT-based subsumption}\label{sec:sb-sat-subsumption}
+
+\begin{definition}[Subsumption as SAT]
+Deciding whether $C$ subsumes $D$ is NP-complete (as hard as any problem solvable in nondeterministic polynomial time): one must find a substitution that maps every literal of $C$ onto some literal of $D$ consistently. \kwdef{SAT-based subsumption} encodes the choices ``literal $i$ of $C$ maps to literal $j$ of $D$'' as propositional variables, adds clauses for ``each literal of $C$ is mapped'' and ``conflicting variable bindings exclude each other'', and lets a small \ac{SAT} solver decide.
+\end{definition}
+
+\cls{SATSubsumption::SATSubsumptionAndResolution} (\file{SATSubsumption/SATSubsumptionAndResolution.cpp}, with the solver in \folder{SATSubsumption/subsat}) implements subsumption and subsumption resolution this way. The method comes from Rath, Biere and Kovács (2022) and was extended to subsumption resolution by Coutelier, Rath, Rawson and Kovács (2023, 2024). It is used by \cls{ForwardSubsumptionAndResolution} and \cls{BackwardSubsumptionAndResolution}. It is unrelated to \ac{AVATAR}, which also uses a \ac{SAT} solver but for a different purpose.

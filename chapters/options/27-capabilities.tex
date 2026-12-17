@@ -1,0 +1,343 @@
+\chapter{What Vampire can solve}\label{ch:capabilities}
+\chaptertoc
+\sloppy
+
+Choose a task, run the example and check the status before reading the proof. The final section explains which conclusions a failed search permits.
+
+\section{The question Vampire answers}\label{sec:op-question}
+
+\begin{definition}[Vampire's task]
+Given a set of formulas $A$ (axioms) and possibly a conjecture $G$, Vampire tries to show that $A \cup \{\neg G\}$ is \kwdef{unsatisfiable}. If it succeeds, $G$ follows from $A$. Without a conjecture, it tries to show that $A$ itself is unsatisfiable.
+\end{definition}
+
+Vampire is a \kw{refutation} prover: it negates the goal, turns everything into clauses, and searches for a contradiction (the empty clause) by \kw{saturation} (\cref{ch:superposition}). A run ends in one of three ways:
+\begin{enumerate}
+\item \textbf{A refutation is found.} The answer is \szs{Theorem} (with a conjecture), \szs{Unsatisfiable} (without one) or \szs{ContradictoryAxioms} (the contradiction does not use the conjecture).
+\item \textbf{The problem is shown satisfiable.} Either the clause set saturates under a complete strategy, or the finite model builder finds a model. The answer is \szs{CounterSatisfiable} (with a conjecture) or \szs{Satisfiable} (without one).
+\item \textbf{Neither happens.} A time, memory or instruction limit stops the run, or the strategy gives up because it is incomplete. No claim is made.
+\end{enumerate}
+
+\begin{keypoint}
+First-order validity is only semi-decidable (\cref{ch:metatheory}). Vampire is guaranteed to find a proof of every theorem given enough time and a complete strategy, but it cannot be guaranteed to stop on a non-theorem. A missing answer is never evidence either way.
+\end{keypoint}
+
+\section{Input languages}\label{sec:op-languages}
+
+Vampire reads two families of input: the \ac{TPTP} languages and \ac{SMTLIB} version 2. Both are described as logics in \cref{ch:languages}; this section lists what this build accepts.
+
+\subsection{TPTP}\label{sec:op-tptp}
+A \ac{TPTP} file is a list of annotated formulas \pIIIcmd{lang(name, role, formula).} plus \code{include('file').} directives. The parser in \file{Parse/TPTP.cpp} accepts six statement kinds:
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+\textbf{Statement} & \textbf{What it contains} \\
+\midrule
+\code{cnf(...)} & Clauses: disjunctions of literals, variables implicitly universal (the \ac{CNF} language). \\
+\code{fof(...)} & Untyped first-order formulas with quantifiers and all connectives: the \ac{FOF} language. \\
+\code{tff(...)} & Typed first-order formulas, the \ac{TFF} language: declared sorts, arithmetic over \texttt{\$int}, \texttt{\$rat}, \texttt{\$real}, Boolean terms with \texttt{\$ite} and \texttt{\$let}, and rank-1 polymorphism, the \ac{TF1} extension, with type quantifiers \texttt{!>}. \\
+\code{tcf(...)} & Typed clauses: the \ac{TCF} language. Vampire also prints this format in \optval{mode}{tclausify}. \\
+\code{thf(...)} & Typed higher-order formulas, the \ac{THF} language: function variables, application \texttt{@}, lambda \texttt{\textasciicircum}, Boolean variables. \\
+\code{vampire(...)} & Vampire-specific directives inside the file, for example \pIIIcmd{vampire(option, age\_weight\_ratio, 3).} sets an option. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Roles decide how a formula is used. \code{axiom}, \code{hypothesis}, \code{definition} and similar are assumptions. \code{conjecture} is negated before the search. \code{negated_conjecture} is taken as already negated. \code{question} is a conjecture whose existential witnesses Vampire should report (\cref{sec:op-task-qa}).
+
+\begin{invampire}[where includes are found]
+\code{include('Axioms/GRP001-0.ax').} is resolved in this order (\file{Parse/TPTP.cpp}, \cls{TPTP::resolveInclude}): an absolute path as given; relative to the including file's directory; relative to the environment variable \texttt{TPTP}; relative to the \opt{include} option; relative to the current directory.
+\end{invampire}
+
+\subsection{SMT-LIB 2}\label{sec:op-smtlib}
+An \ac{SMTLIB} file is a script of commands. \file{Parse/SMTLIB2.cpp} accepts \code{set-logic}, \code{set-info}, \code{set-option}, \code{declare-sort}, \code{define-sort}, \code{declare-sort-parameter}, \code{declare-fun}, \code{declare-const}, \code{define-fun}, \code{define-fun-rec}, \code{define-funs-rec}, \code{define-const}, \code{declare-datatype}, \code{declare-datatypes}, \code{declare-codatatypes}, \code{assert}, \code{check-sat}, \code{push}, \code{get-info}, \code{get-unsat-core}, \code{reset} and \code{exit}. An assertion can be marked as the goal with the annotation \pIIIcmd{(! F :goal name)} (option \opt{parse_goal_annotations}, on by default).
+
+The logic named by \code{set-logic} must be one Vampire knows (\file{Shell/SMTLIBLogic.hpp}). Logic names are built from letters: \code{QF_} means quantifier-free, \code{A} arrays, \code{UF} uninterpreted functions, \code{DT} datatypes, \code{L}/\code{N} linear or non-linear, \code{I}/\code{R}/\code{IRA} integer, real or both, \code{IDL}/\code{RDL} difference logic, \code{BV} bit-vectors.
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+\textbf{Behaviour} & \textbf{Logics} \\
+\midrule
+Accepted & \code{ALL}, \code{UF}, \code{UFDT}, \code{UFIDL}, \code{UFLIA}, \code{UFNIA}, \code{UFDTLIA}, \code{UFDTLIRA}, \code{UFDTNIA}, \code{UFDTNIRA}, \code{LIA}, \code{NIA}, \code{ALIA}, \code{ANIA}, \code{AUFLIA}, \code{AUFNIA}, \code{AUFLIRA}, \code{AUFNIRA}, \code{AUFDTLIA}, \code{AUFDTLIRA}, \code{AUFDTNIRA}, \code{QF_UF}, \code{QF_AX}, \code{QF_IDL}, \code{QF_LIA}, \code{QF_LIRA}, \code{QF_NIA}, \code{QF_NIRA}, \code{QF_ALIA}, \code{QF_ANIA}, \code{QF_AUFLIA}, \code{QF_AUFNIA}, \code{QF_UFIDL}, \code{QF_UFLIA}, \code{QF_UFNIA} \\
+Accepted, decimals read as reals & \code{LRA}, \code{NRA}, \code{UFLRA}, \code{QF_LRA}, \code{QF_NRA}, \code{QF_RDL}, \code{QF_UFLRA}, \code{QF_UFNRA} \\
+Rejected (user error) & every bit-vector logic: \code{BV}, \code{UFBV}, \code{QF_BV}, \code{QF_ABV}, \code{QF_AUFBV}, \code{QF_UFBV} \\
+Unknown name & rejected unless \optval{ignore_unrecognized_logic}{on}, which tries anyway \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+There is no support for strings, bit-vectors or floating point.
+
+\subsection{Choosing the syntax}\label{sec:op-syntax}
+\opt{input_syntax} takes \texttt{tptp}, \texttt{smtlib2} or \texttt{auto} (default). With \texttt{auto}, a file whose name ends in \texttt{smt} or \texttt{smt2} is tried as \ac{SMTLIB} first and as \ac{TPTP} if that fails; any other file is tried in the opposite order. Every run prints which one it tried first:
+\begin{lstlisting}
+% Running in auto input_syntax mode. Trying TPTP
+\end{lstlisting}
+Standard input has no file name, so \texttt{auto} falls back to \ac{TPTP} there.
+
+\section{Logics and theories}\label{sec:op-theories}
+
+The table lists every fragment Vampire handles and where the support stops. The second column gives the \ac{TPTP} or \ac{SMTLIB} syntax; the third names the methods involved, among them \ac{FMB}, \ac{UWA} and \ac{ALASCA}, which Part~II explains. ``Complete'' means that, with default options, a refutation exists for every unsatisfiable input and a finished saturation proves satisfiability (\cref{sec:op-limits}).
+
+\begin{center}\small
+\renewcommand{\arraystretch}{1.2}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.22\textwidth}>{\raggedright\arraybackslash}p{0.19\textwidth}>{\raggedright\arraybackslash}p{0.51\textwidth}@{}}
+\toprule
+\textbf{Fragment} & \textbf{Written as} & \textbf{Support and limits} \\
+\midrule\endhead
+Propositional and \ac{EPR} & \code{cnf}, \code{fof}, \ac{SMTLIB} \code{QF_UF} & Complete; decidable fragments, so Vampire terminates on them in principle. The portfolio has a dedicated schedule for them. \\
+First-order logic without equality & \code{fof}, \code{cnf} & Complete (resolution, \cref{ch:resolution}). \\
+First-order logic with equality & \code{fof}, \code{cnf} & Complete (superposition, \cref{ch:superposition}). \\
+Many-sorted logic & \code{tff} & Complete. Sorts are respected by unification; \ac{FMB} infers and uses them. \\
+Rank-1 polymorphism: \ac{TF1} & \code{tff} with \texttt{!>} & Supported in saturation. Rejected by \ac{FMB} and by \texttt{model\_check}; general splitting and theory flattening are skipped with a warning. Only prenex type quantification is allowed. \\
+Boolean terms: \ac{FOOL} & \texttt{\$ite}, \texttt{\$let}, formulas as arguments & Supported, by two clausifiers (\opt{newcnf}, \cref{ch:preprocessing}). \\
+Integer, rational and real arithmetic & \texttt{\$int}, \texttt{\$rat}, \texttt{\$real}; \ac{SMTLIB} \code{Int}, \code{Real} & Supported and incomplete. Theory axioms, evaluation, \ac{UWA}, theory instantiation through Z3, \ac{ALASCA} (\cref{ch:theories}). Arithmetic makes Vampire unable to report satisfiable by saturation. \\
+Arrays & \ac{SMTLIB} \code{Array}, \ac{TPTP} \texttt{\$select}/\texttt{\$store} & Supported with read-over-write axioms and extensionality reasoning; incomplete. \\
+Datatypes and codatatypes & \ac{SMTLIB} \code{declare-datatypes}, \code{declare-codatatypes} & Term-algebra rules for distinctness, injectivity and acyclicity (\opt{term_algebra_rules}, \opt{term_algebra_acyclicity}). Complete only for datatypes with finitely many values. \\
+Induction & datatypes or integers, \opt{induction} & Off by default. Structural and integer induction are added as inferences; induction is incomplete by nature. \\
+Higher-order logic & \code{thf} & Supported, including lambdas, choice and extensionality. Not combinable with arithmetic or other theories (user error), no \texttt{\$distinct}; incomplete (bounded higher-order unification). \\
+Strings, bit-vectors, floating point & \ac{SMTLIB} & Not supported. \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\section{What Vampire can be asked to do}\label{sec:op-tasks}
+
+Each subsection shows one task with a real run. Output is trimmed where marked by ``\dots''; the version banner and statistics at the end of each run are omitted.
+
+\subsection{Prove a theorem}\label{sec:op-task-prove}
+The problem \code{rule.p}:
+\lstinputlisting{examples/rule.p}
+Command \pIIIcmd{vampire -t 10 rule.p}:
+\begin{lstlisting}
+% Running in auto input_syntax mode. Trying TPTP
+% Refutation found. Thanks to Tanya!
+% SZS status Theorem for rule
+% SZS output start Proof for rule
+1. ! [X0] : (p(X0) => q(X0)) [input rule "rule.p"]
+2. p(a) [input fact "rule.p"]
+3. q(a) [input_conjecture goal "rule.p"]
+4. ~ q(a) [conjecture_negation 3]
+5. ~q(a) [flattening 4]
+6. ! [X0] : (q(X0) | ~p(X0)) [ennf_transformation 1]
+7. ~p(X0) | q(X0) [cnf_transformation 6]
+8. p(a) [cnf_transformation 2]
+9. ~q(a) [cnf_transformation 5]
+10. q(a) [resolution 7,8]
+11. $false [forward_subsumption_resolution 10,9]
+% SZS output end Proof for rule
+\end{lstlisting}
+Every line is one step: a number, the formula or clause, and in brackets the rule and the premises. Steps 1--3 are the input; 4 negates the conjecture; 5--9 are preprocessing, that is \ac{ENNF} and clausification (\cref{ch:normal}); 10 is \rul{binary resolution}; 11 derives the empty clause \texttt{\$false} by \rul{subsumption resolution}. \Cref{ch:proofs} explains the proof format; \opt{proof} changes it.
+
+A larger example with equality, \code{group.p} (every element is its own inverse, so the group is commutative), is solved by \rul{superposition} and \rul{demodulation}. The core of the proof:
+\begin{lstlisting}
+8. mult(sK0,sK1) != mult(sK1,sK0) [skolemize 7]
+...
+15. mult(X0,mult(X0,X1)) = mult(e,X1) [superposition 9,12]
+22. mult(X0,mult(X0,X1)) = X1 [forward_demodulation 15,10]
+25. mult(X0,e) = X0 [superposition 22,12]
+86. mult(X1,mult(X0,X1)) = X0 [forward_demodulation 78,25]
+158. mult(X0,X1) = mult(X1,X0) [superposition 22,86]
+249. mult(sK0,sK1) != mult(sK0,sK1) [superposition 13,158]
+250. $false [trivial_inequality_removal 249]
+\end{lstlisting}
+\texttt{sK0} and \texttt{sK1} are Skolem constants: the negated conjecture says ``there are $x,y$ with $xy \neq yx$'', and Skolemisation names them.
+
+\subsection{Refute a set of formulas}\label{sec:op-task-refute}
+Without a conjecture the answer is \szs{Unsatisfiable}. In \ac{SMTLIB} the convention is that the assertions are checked for satisfiability:
+\lstinputlisting{examples/parity.smt2}
+$x+y=10$ and $x-y=3$ give $2x = 13$, impossible over the integers. Vampire answers \texttt{\% SZS status Unsatisfiable for lia}; the proof uses the integer theory axioms Vampire adds (\texttt{tha\_...} steps). With \optval{output_mode}{smtcomp} it prints only \texttt{unsat}, as an \ac{SMT} solver would.
+
+The arrays problem below (\code{QF_AX}) is refuted from the read-over-write axiom \texttt{tha\_array\_write2}:
+\lstinputlisting{examples/arrays.smt2}
+
+\subsection{Show that a conjecture does not follow}\label{sec:op-task-countersat}
+Vampire has two ways to answer \szs{CounterSatisfiable}.
+
+\textbf{By saturation.} If the clause set saturates under a complete strategy, it is satisfiable (\cref{ch:superposition}). For \code{nontheorem.p}:
+\lstinputlisting{examples/nontheorem.p}
+the default run prints the saturated set itself:
+\begin{lstlisting}
+% SZS status CounterSatisfiable for nontheorem
+% SZS output start Saturation.
+cnf(u10,axiom, (a = f(b))).
+cnf(u8,axiom, (a != b)).
+cnf(u11,negated_conjecture, (sK0 != f(sK0))).
+cnf(u9,axiom, (b = f(a))).
+% SZS output end Saturation.
+\end{lstlisting}
+No inference applies to these four clauses any more, and the strategy is complete, so they have a model. When preprocessing removed symbols (here, a predicate that occurs with one polarity only), Vampire prints how to extend the model in a section \texttt{Definitions and Model Updates}, for example \texttt{define r(X0) := \$false}.
+
+\textbf{By finite model building.} \optval{saturation_algorithm}{fmb} searches for a finite model directly (\cref{ch:fmb}):
+\begin{lstlisting}
+% TRYING [1]
+% TRYING [2]
+% Finite Model Found!
+% SZS status CounterSatisfiable for nontheorem
+% SZS output start FiniteModel for nontheorem
+tff('declare_$i1',type,'fmb_$i_1':$i).
+tff('declare_$i2',type,'fmb_$i_2':$i).
+tff('finite_domain_$i',axiom,
+      ! [X:$i] : ( X = 'fmb_$i_1' | X = 'fmb_$i_2' ) ).
+tff(a_definition,axiom,a = 'fmb_$i_1').
+tff(b_definition,axiom,b = 'fmb_$i_2').
+tff(function_f,axiom,
+           f('fmb_$i_1') = 'fmb_$i_2'
+         & f('fmb_$i_2') = 'fmb_$i_1' ).
+% SZS output end FiniteModel for nontheorem
+\end{lstlisting}
+Size 1 fails because $a \neq b$; size 2 works: $f$ swaps the two elements and is not the identity.
+
+\subsection{Answer a question}\label{sec:op-task-qa}
+A \code{question} asks for witnesses of an existential conjecture. Vampire adds an \kw{answer literal} $\mathit{ans}(x)$ to the negated question and reports the term it is instantiated with when the refutation closes.
+\lstinputlisting{examples/grandparent.p}
+\begin{lstlisting}
+6. ~ ? [X0] : (grandparent(tom,X0) & ans0(X0)) [answer_literal_injection 5]
+...
+17. ~ans0(ann) [resolution 16,13]
+18. ans0(X0) [answer_literal_resolver]
+19. $false [unit_resulting_resolution 17,18]
+% SZS output end Proof for question
+% SZS answers Tuple [[G:=ann]|_] for question
+\end{lstlisting}
+The default \optval{question_answering}{auto} turns this on as soon as the parser sees a \code{question} role (\cref{sec:op-qa}).
+
+\subsection{Prove by induction}\label{sec:op-task-induction}
+Facts about all natural numbers need induction, which plain first-order reasoning does not provide.
+\lstinputlisting{examples/plus.smt2}
+With default options Vampire runs until the time limit (\texttt{Termination reason: Time limit}). With \optval{induction}{struct} it proves it at once:
+\begin{lstlisting}
+8. sK0 != plus(sK0,zero) [skolemize 7]
+12. ((zero = plus(zero,zero)) & ! [X0 : 'Nat'] : ((plus(X0,zero) = X0) =>
+    (s(X0) = plus(s(X0),zero)))) => ! [X1 : 'Nat'] : (plus(X1,zero) = X1)
+    [structural_induction_formula_one]
+...
+21. sK2 != plus(sK2,zero) [term_algebras_negative_injectivity_simplifying 20]
+22. $false [forward_subsumption_resolution 21,19]
+\end{lstlisting}
+Step 12 is the induction axiom instance for the goal literal: base case, step case, conclusion. The rest is ordinary superposition reasoning on its clauses (\cref{sec:op-ind}).
+
+\subsection{Reason in higher-order logic}\label{sec:op-task-hol}
+\lstinputlisting{examples/function.p}
+The goal asks for a function equal to $f$ on every argument. Vampire finds $G := \lambda y.\, f\,((\lambda z.z)\,y)$ by higher-order unification and closes the proof after \rul{beta-eta normalisation}:
+\begin{lstlisting}
+6. f != (^[Y0 : $i]: (f @ ((^[Y1 : $i]: Y1) @ Y0))) [equality_resolution 5]
+9. f != f [beta_eta_normalization 6]
+10. $false [trivial_inequality_removal 9]
+\end{lstlisting}
+
+\subsection{Reason with polymorphic types}\label{sec:op-task-poly}
+\lstinputlisting{examples/list.p}
+Type arguments are explicit (\texttt{nil(\$i)}); the type variable $A$ unifies with \texttt{\$i} like any other variable. Vampire proves it by one superposition. Polymorphism also combines with arithmetic in this build: \texttt{\$less(id(\$int,1),2)} with a polymorphic identity \texttt{id} is proved by superposition and evaluation.
+
+\subsection{Transform a problem without solving it}\label{sec:op-task-transform}
+Several modes stop before the search and print a transformed problem. They are useful to feed another tool or to see what Vampire actually reasons about.
+\begin{center}\small
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+\textbf{Mode} & \textbf{Prints} \\
+\midrule
+\optval{mode}{clausify} & The clauses after preprocessing, as \code{cnf} \\
+\optval{mode}{tclausify} & The same with sorted variables, as \code{tcf}; the theory axioms appear too \\
+\optval{mode}{preprocess} & The preprocessed formulas (before clausification) \\
+\optval{mode}{tpreprocess} & The same, typed \\
+\optval{mode}{output} & The parsed input, re-printed in \ac{TPTP} \\
+\optval{mode}{profile} & One line: the problem category, a bit set of properties, the number of atoms \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\pIIIcmd{vampire -{}-mode clausify rule.p} prints:
+\begin{lstlisting}
+cnf(u7,axiom, (q(X0) | ~p(X0))).
+cnf(u8,axiom, (p(a))).
+cnf(u9,negated_conjecture, (~q(a))).
+\end{lstlisting}
+\pIIIcmd{vampire -{}-mode profile group.p} prints \texttt{FEQ 0 5}: the category is \ac{FEQ}, meaning the input has non-clausal formulas and equality; no special property bits are set; there are five atoms. The categories, defined in \cls{Property::Category}, are the classical ones: unit equality, pure equality, Horn and non-Horn with or without equality, formulas with or without equality, and \ac{EPR}.
+
+\subsection{Run a portfolio}\label{sec:op-task-portfolio}
+\optval{mode}{casc} runs a \kw{schedule}: a list of strategies, each with its own options and a time slice (\cref{ch:portfolio}). The schedule is picked from the problem's properties:
+\begin{lstlisting}
+% Detected formulas, will run a generic FOF schedule.
+% lrs+1011_32_tgt=full:sil=2000:alpa=true:...:ss=on:er=filter:ssat=axiom_1
+    on group for (1ds/107Mi)
+%  found proof, printing to "/tmp/vampire-proof-579-581"...
+% SZS status Theorem for group
+\end{lstlisting}
+The long string is an \kw{encoded strategy} (\cref{sec:op-how}). Other dispatch messages in \file{CASC/Schedules.cpp}: a higher-order problem runs a greedy \ac{HOL} sequence; arithmetic picks an arithmetic schedule aware of \ac{ALASCA}; unit equality runs a dedicated \ac{UEQ} schedule; effectively propositional or ground problems run an \ac{EPR} schedule; clausal input runs a generic \ac{CNF} schedule. \optval{mode}{casc} with \optval{intent}{sat} runs the satisfiability schedule instead. \optval{mode}{casc} also switches proof output to \ac{TPTP} format.
+
+\subsection{Other tasks}\label{sec:op-task-other}
+\begin{itemize}
+\item \textbf{Check a model}: \optval{mode}{model_check} checks a finite model written in the input against the axioms. It accepts only \ac{TPTP} input, without polymorphism or higher order.
+\item \textbf{Interpolation}: \opt{show_interpolant} (experimental) prints a Craig interpolant from a refutation whose symbols are coloured with \pIIIcmd{vampire(symbol, ...)} directives.
+\item \textbf{Unsat cores}: \optval{output_mode}{ucore} prints the names of the input assertions used in the refutation, for \ac{SMTLIB} problems with named assertions.
+\item \textbf{Ground problems to Z3}: \optval{saturation_algorithm}{z3} hands a problem that is ground after preprocessing to Z3. A non-ground problem is rejected: \texttt{User error: Z3 saturation algorithm is only appropriate where preprocessing produces a ground problem}.
+\end{itemize}
+
+\section{Reading the answer}\label{sec:op-answers}
+
+In the default output mode (\optval{output_mode}{szs}) the result is one \ac{SZS} status line, followed by the evidence between \texttt{SZS output start} and \texttt{SZS output end}.
+
+\begin{center}\small
+\renewcommand{\arraystretch}{1.2}
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{0.24\textwidth}>{\raggedright\arraybackslash}p{0.43\textwidth}>{\raggedright\arraybackslash}p{0.25\textwidth}@{}}
+\toprule
+\textbf{Status} & \textbf{Meaning and when it is printed} & \textbf{Evidence printed} \\
+\midrule\endhead
+\szs{Theorem} & Refutation found, it uses the negated conjecture. & Proof \\
+\szs{ContradictoryAxioms} & Refutation found that does not depend on the conjecture: the axioms alone are inconsistent. & Proof \\
+\szs{Unsatisfiable} & Refutation found; the problem has no conjecture. & Proof \\
+\szs{CounterSatisfiable} & The axioms plus negated conjecture have a model: saturation finished under a complete strategy, or \ac{FMB} found a model. & Saturation or FiniteModel \\
+\szs{Satisfiable} & Same, for a problem without a conjecture. & Saturation or FiniteModel \\
+\szs{GaveUp} & Saturation stopped without a refutation, but the strategy was incomplete, so no claim is possible. The line before it gives the reason: \texttt{incomplete strategy}, \texttt{non-redundant clauses discarded} (by \ac{LRS}), \texttt{SMT solver inside AVATAR returned Unknown}, and others. & -- \\
+\szs{Timeout} & The time limit was reached. In \optval{mode}{vampire} the run prints only \texttt{Time limit reached!} and no status line; the portfolio parent prints the status. & -- \\
+\szs{InstrOut} & The instruction limit was reached (same rule as Timeout). & -- \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+After the evidence comes a statistics block. Its \texttt{Termination reason} line repeats the outcome in Vampire's own words (\texttt{Refutation}, \texttt{Satisfiable}, \texttt{Time limit}, \texttt{Memory limit}, \texttt{Refutation not found, incomplete strategy}, \dots). \optval{statistics}{full} adds counters per inference rule and per clause container.
+
+\begin{keypoint}[Theorem versus ContradictoryAxioms]
+The distinction is computed from the proof: if the empty clause does not descend from the negated conjecture, the axioms are inconsistent. A differential test that sees ``a new proof'' must check which of the two it is. A clausification bug that makes the axioms inconsistent produces exactly such apparent extra theorems, reported as \szs{ContradictoryAxioms}.
+\end{keypoint}
+
+In \optval{output_mode}{smtcomp} the answer is one word: \texttt{unsat}, \texttt{sat} or \texttt{unknown}. In these examples the process exit code was 0 when the problem was solved, 1 when the time limit stopped the run, and 4 on a user error.
+
+\section{The limits}\label{sec:op-limits}
+
+\subsection{No decision procedure}
+First-order logic is undecidable. For a non-theorem, saturation may run forever: the clause set grows without end and neither a refutation nor a saturated set appears. This is not a bug and no option removes it. Some fragments are decidable, such as propositional logic and \ac{EPR}, and there Vampire terminates in principle, but the time needed can still be exponential.
+
+\subsection{When Vampire may say satisfiable}
+A finished saturation proves satisfiability only if the calculus with the chosen options is \kw{refutationally complete} (\cref{ch:superposition}). Vampire checks this in \cls{Options::complete} (\file{Shell/Options.cpp}). It returns \emph{false}, and a finished saturation then ends in \szs{GaveUp} instead of \szs{CounterSatisfiable}, when any of these holds:
+\begin{itemize}
+\item the problem is higher-order;
+\item \ac{UWA} is on (it can cause spurious saturations), or interpolation is on;
+\item preprocessing used an incomplete transformation (for example an equality proxy without all its axioms);
+\item the problem has interpreted operations, integers, rationals, reals or arrays; or datatypes or codatatypes with infinitely many values; or answer literals;
+\item there are \texttt{\$distinct} groups;
+\item the set-of-support strategy is on (\opt{sos}), or forward literal rewriting is (\opt{forward_literal_rewriting});
+\item the problem has equality and \opt{superposition} is off, or \opt{superposition_from_variables} is off, or \optval{demodulation_redundancy_check}{off};
+\item literal selection is one of the incomplete functions (absolute value at least 1000) or \optval{literal_comparison_mode}{reverse}, except for unit equality problems;
+\item the problem has Boolean variables or logical proxies, which come from \ac{FOOL} input;
+\item without equality, binary resolution is off and unit-resulting resolution cannot replace it.
+\end{itemize}
+Separately, \ac{LRS} deletes clauses it estimates it cannot reach in time; if a deleted clause was not redundant, the run reports \texttt{Refutation not found, non-redundant clauses discarded} and \szs{GaveUp} (\cref{sec:op-sa}).
+
+\subsection{Arithmetic}
+Arithmetic makes the problem harder than first-order logic: first-order logic over the integers with uninterpreted functions is not even semi-decidable. Vampire's arithmetic reasoning is sound and incomplete. In practice it finds many proofs and almost never shows satisfiability. A one-line satisfiable \ac{SMTLIB} problem shows it:
+\lstinputlisting{examples/bound.smt2}
+With \soptval{t}{2}, this run reaches the time limit. Check satisfiability directly by taking $x=6$, or use an \ac{SMT} solver.
+
+\subsection{Induction}
+No complete calculus exists for inductive theorems (the standard model of arithmetic has no complete axiomatisation, \cref{ch:metatheory}). Vampire's induction adds selected instances of induction schemata during the search. Whether a proof is found depends on which terms and literals are chosen for induction, which the options in \cref{sec:op-ind} control.
+
+\subsection{Finite model building}
+\ac{FMB} finds finite models only. A problem whose models are all infinite (for example, an injective non-surjective function) has none. It rejects polymorphic and higher-order input. Its default enumeration (\texttt{sbeam}) cannot conclude unsatisfiability; only \optval{fmb_enumeration_strategy}{smt} and \texttt{contour} are complete for finite models and can return unsatisfiable (option text in \file{Shell/Options.cpp}).
+
+\subsection{Higher-order logic}
+Higher-order unification is undecidable and may have infinitely many most general unifiers. Vampire bounds it (\opt{hol_unif_depth}, default 2) and treats what is left as constraints. Every higher-order run counts as incomplete.
+
+\subsection{Resources}
+The default time limit is 60 seconds (\opt{time_limit} is \texttt{600d}, and \texttt{d} means deciseconds) and the memory limit is 128 gigabytes in Release builds (1 gigabyte in Debug). The instruction limit needs hardware performance counters: where they are missing, as under the Windows Subsystem for Linux, portfolio mode prints \texttt{WARNING: time unlimited strategy and instruction limiting not in place - attempting to translate instructions to time} and converts the limit to time.

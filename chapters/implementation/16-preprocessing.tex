@@ -1,0 +1,179 @@
+\chapter{Preprocessing and clausification}\label{ch:preprocessing}
+\chaptertoc
+
+\section{What preprocessing is for}\label{sec:sa-pp-purpose}
+\begin{definition}[Preprocessing]
+The transformations that turn the parsed problem into a set of clauses for saturation. Clausification preserves \kw{satisfiability}. Axiom selection may drop a premise, so a proof from the remaining axioms still holds but a model may fail to satisfy the original input. Use the inference records to trace each clause back to its source.
+\end{definition}
+Preprocessing does three jobs:
+\begin{enumerate}
+\item \textbf{Clausification}: formulas with quantifiers and arbitrary connectives become clauses (normal forms, naming, Skolemisation).
+\item \textbf{Translation}: features the calculus does not handle natively are compiled away (\ac{FOOL}, distinct objects, some theory symbols, optionally equality itself).
+\item \textbf{Simplification}: the problem is made smaller or easier (unused definitions, function definitions, predicate elimination, blocked clauses, axiom selection).
+\end{enumerate}
+All of it lives in \cls{Shell::Preprocess::preprocess} (\file{Shell/Preprocess.cpp}). Steps run only when the \cls{Problem} may contain what they handle (\code{mayHaveFormulas}, \code{mayHaveEquality}, \code{hasFOOL}, ...), and only when their option asks for them.
+
+\section{The pipeline in order}\label{sec:sa-pp-order}
+This is the exact order in the pinned source. The last column gives the short option name and its default; the long names are in the sections below and in \cref{ch:option-reference}.
+\begin{longtable}{@{}r p{0.34\textwidth} p{0.33\textwidth} p{0.2\textwidth}@{}}
+\toprule
+\# & \textbf{Step} & \textbf{Class} & \textbf{Option, default} \\
+\midrule\endhead
+1 & Resolve \code{auto} values before preprocessing & \code{resolveAwayAutoValues0} & \sopt{qa}, \code{auto} \\
+2 & Add answer literals for questions & \cls{AnswerLiteralManager} & \sopt{qa} \\
+3 & Compute \cls{Property} & \code{Problem::getProperty} & always \\
+4 & Early handling of special function definitions & \cls{FunctionDefinitionHandler} & when no rewriting or induction option needs them \\
+5 & Normalisation (reorder units) & \cls{Normalisation} & \sopt{norm}, off \\
+6 & Shuffling, first of four & \cls{Shuffling} & \sopt{si}, off \\
+7 & Distinct group expansion & \cls{DistinctGroupExpansion} & \sopt{dgel}, 140 \\
+8 & Goal guessing & \cls{GoalGuessing} & \sopt{gtg}, off \\
+9 & Interpreted normalisation, theory axioms & \cls{InterpretedNormalizer}, \cls{TheoryAxioms} & \sopt{tha}, on \\
+10 & \ac{FOOL} elimination & \cls{FOOLElimination} & Always for higher-order input. Otherwise unless \sopt{newcnf} is on. \\
+11 & Higher-order axioms & \code{HOL::create} & \sopt{fe}, \sopt{cha} \\
+12 & \ac{SInE} levels for heuristics & \cls{SineSelector} & \sopt{s2a} and related \\
+13 & \ac{SInE} axiom selection & \cls{SineSelector} & \sopt{ss}, off \\
+\multicolumn{4}{@{}l}{\small\itshape The modes preprocess and tpreprocess stop here, preprocess2 after step 14.} \\
+14 & Rectify, simplify true/false, flatten & \cls{Rectify}, \cls{SimplifyFalseTrue}, \cls{Flattening} & always \\
+15 & Unused predicate definition removal & \cls{PredicateDefinition} & \sopt{updr}, on \\
+16 & \ac{ENNF} and flattening & \cls{NNF}, \cls{Flattening} & always \\
+17a & NewCNF: naming, \ac{NNF}, Skolemisation and \ac{CNF} in one pass & \cls{NewCNF} & \sopt{newcnf}, off \\
+17b & Otherwise: naming; then \ac{NNF}, flattening, Skolemisation; then \ac{CNF} & \cls{Naming}, \cls{NNF}, \cls{Skolem}, \cls{CNF} & \sopt{nm}, 8 \\
+18 & \ac{FOOL} theory axioms for \textcolor{cCode}{\texttt{\$\$true}}, \textcolor{cCode}{\texttt{\$\$false}} & \cls{TheoryAxioms} & when \ac{FOOL} is present \\
+19 & Function definition elimination & \cls{FunctionDefinition} & \sopt{fde}, \code{all} \\
+20 & Inequality splitting & \cls{InequalitySplitting} & \sopt{ins}, 0 (off) \\
+21 & Equality resolution with deletion & \cls{EqResWithDeletion} & \sopt{erd}, on \\
+22 & Late handling of special function definitions & \cls{FunctionDefinitionHandler} & when rewriting or induction needs them \\
+23 & General splitting & \cls{GeneralSplitting} & \sopt{gsp}, off \\
+24 & Twee goal transformation & \cls{TweeGoalTransformation} & \sopt{tgt}, off \\
+25 & Higher-order heuristic instantiation & \code{findAbstractions} & \sopt{hi}, off \\
+26 & Equality proxy & \cls{EqualityProxy} & \sopt{ep}, off \\
+27 & Theory flattening & \cls{TheoryFlattening} & \sopt{thf}, off \\
+28 & Blocked clause elimination & \cls{BlockedClauseElimination} & \sopt{bce}, off \\
+29 & Predicate elimination & \cls{PredicateElimination} & \sopt{pel}, off \\
+30 & Last shuffle, random polarities & \cls{Shuffling} & \sopt{si}, \sopt{rp}, off \\
+\bottomrule
+\end{longtable}
+After step 30, \cls{ProvingHelper} marks the end of preprocessing and resolves the remaining \code{auto} options (\cref{sec:sa-main-flow}). \optval{show_preprocessing}{on} prints the name of each step, the input and output of each transformation, and the final clauses.
+
+\section{Rectification, flattening and true/false simplification}\label{sec:sa-pp-rectify}
+\begin{definition}[Rectified formula]
+A formula is \kwdef{rectified} when no variable is both free and bound, and no variable is bound by two quantifiers.
+\end{definition}
+\cls{Rectify} renames bound variables to make this true, so later steps can treat a variable name as one variable. \cls{SimplifyFalseTrue} removes \texttt{\$true} and \texttt{\$false} from formulas ($A \land \top$ becomes $A$, $A \lor \top$ becomes $\top$). \cls{Flattening} merges nested conjunctions and disjunctions ($A \land (B \land C)$ becomes one conjunction of three) and removes double negations. All three are cheap and run on every formula.
+
+\section{ENNF and NNF}\label{sec:sa-pp-nnf}
+\begin{definition}[ENNF]
+A formula is in \ac{ENNF} when negation is applied only to atoms and the only connectives are $\land$, $\lor$, $\leftrightarrow$ and exclusive or ($\oplus$), plus quantifiers.
+\end{definition}
+\ac{ENNF} differs from \ac{NNF} in keeping equivalences: $\neg(A \leftrightarrow B)$ becomes $A \oplus B$ rather than a disjunction of conjunctions. Implications become disjunctions ($A \to B$ becomes $B \lor \neg A$; proofs show this as \rul{ENNF transformation}). Keeping $\leftrightarrow$ lets the naming step decide where to cut an equivalence before it is expanded, which is where clause sets explode. The full \ac{NNF} of step 17b then expands what remains.
+
+\section{Naming}\label{sec:sa-pp-naming}
+\begin{definition}[Naming]
+Replace a subformula $F(x_1,\dots,x_k)$ of a formula $G$ by a new atom $n(x_1,\dots,x_k)$ and add a definition of $n$. The result is satisfiable if and only if the original is.
+\end{definition}
+Distributing $\lor$ over $\land$ can produce exponentially many clauses; naming a subformula that would be copied many times keeps the clause set small (the Tseitin idea, lifted to first-order logic). The new predicates are called \code{sP0}, \code{sP1}, and so on. The value of \opt{naming} (default 8) is the threshold: a subformula is named when it would otherwise be copied at least that many times; \code{0} turns naming off. Vampire adds only the half of the definition the polarity needs ($n \to F$ or $F \to n$).
+
+\section{Skolemisation}\label{sec:sa-pp-skolem}
+\begin{definition}[Skolemisation]
+Replace an existentially quantified variable $y$ in $\forall x_1 \dots \forall x_k\, \exists y\, F$ by a term $f(x_1,\dots,x_k)$ with a fresh function symbol $f$.
+\end{definition}
+The result is equisatisfiable, not equivalent (the \ac{TPTP} proof marks it \code{status(esa)}). \cls{Skolem} runs on formulas in \ac{NNF}, so every existential is in positive position. The fresh symbols are \code{sK0}, \code{sK1}, and so on, and take as arguments only the universal variables in whose scope the existential occurs. In the worked example of \cref{sec:sa-pp-example}, $\forall X (p(X) \to \exists Y\, r(X,Y))$ gives the clause $r(X_0,\mathit{sK}_0(X_0)) \lor \neg p(X_0)$, and the negated conjecture $\exists X\, (p(X) \land \dots)$ gives the constant $\mathit{sK}_1$.
+
+\section{The two clausifiers}\label{sec:sa-pp-cnf}
+\subsection{The classic path}
+With \optval{newcnf}{off} (the default), clausification is step 17b: \cls{Naming} on the \ac{ENNF} formula, then \code{preprocess3} (full \ac{NNF}, flattening, Skolemisation), then \cls{CNF}, which distributes and splits the result into clauses. Each clause records the rule \rul{CNF transformation}.
+
+\subsection{NewCNF}
+\begin{definition}[NewCNF]
+\cls{Shell::NewCNF} (\optval{newcnf}{on}) does naming, negation normal form, Skolemisation and clause generation in one pass over the formula, and handles \ac{FOOL} constructs (if-then-else, let-in, formulas as terms) directly instead of after a separate \ac{FOOL} elimination.
+\end{definition}
+It is described in Reger, Suda and Voronkov's 2016 paper \emph{New Techniques in Clausal Form Generation}. It works with \kw{generalised clauses}: lists of formulas with polarities, refined step by step until only literals remain. Higher-order input always uses the classic path (Vampire warns and ignores \opt{newcnf}).
+
+\begin{keypoint}[testing the clausifiers]
+NewCNF relies on the invariant that generalised clauses contain no negations; a negated formula stored in a generalised clause breaks it and can change the answer. Because Vampire has two clausifiers, \optval{newcnf}{off} serves as a reliable oracle for \ac{FOOL} problems: clausifier bugs can be found by differential testing against it.
+\end{keypoint}
+
+\section{FOOL elimination}\label{sec:sa-pp-fool}
+\ac{FOOL} allows formulas where terms are expected and terms of sort \texttt{\$o} where formulas are expected, plus \texttt{\$ite} (if-then-else) and \texttt{\$let} (local definitions). \cls{FOOLElimination} translates them into plain first-order logic: a formula in term position becomes a fresh function of its free variables with a defining axiom, \texttt{\$ite} is split by cases, and \texttt{\$let} is expanded or turned into a fresh symbol with a definition (\opt{inline_let}, on by default, prefers expansion). After clausification, step 18 adds the \ac{FOOL} theory axioms: the two Boolean constants \texttt{\$\$true} and \texttt{\$\$false} are distinct, and every Boolean term equals one of them.
+
+\section{Axiom selection with SInE}\label{sec:sa-pp-sine}
+\begin{definition}[SInE]
+A syntactic relevance filter for large axiom sets. A symbol \kwdef{triggers} an axiom if it occurs in the axiom and is among the least common symbols of that axiom. Starting from the symbols of the goal, \ac{SInE} selects every axiom triggered by a selected symbol, adds that axiom's symbols, and repeats.
+\end{definition}
+\begin{description}[style=nextline,leftmargin=1.5em]
+\item[\opt{sine_selection} (\sopt{ss}), default \code{off}] Turn selection on.
+\item[\opt{sine_tolerance} (\sopt{st}), default 1] An axiom is triggered by its least general symbol (generality $g_{\min}$ = number of formulas the symbol occurs in) and by any of its symbols with generality up to $g_{\min} \cdot \mathit{tolerance}$. Larger values select more.
+\item[\opt{sine_depth} (\sopt{sd}), default 0] Maximum number of iterations; 0 means until fixpoint.
+\item[\opt{sine_generality_threshold} (\sopt{sgt}), default 0] Symbols rarer than this always trigger.
+\item[\opt{sine_affinity_threshold} (\sopt{ssat}), default \code{assumption}] Units with at least this goal affinity are the seeds and always kept; selection works on the units below it.
+\end{description}
+Selection discards axioms, so a saturation after \ac{SInE} proves nothing about satisfiability: \cls{SineSelector} reports an incomplete transformation. The same machinery can instead only assign \kw{SInE levels} (distance from the goal) for heuristics: \opt{sine_to_age} makes distant axioms enter the search later, \opt{sine_level_split_queue} uses levels in clause selection, \opt{sine_to_pred_levels} uses them in the symbol precedence. In the \code{casc} example of \cref{sec:sa-casc}, the strategy had \code{ss=on:st=5:sd=1}.
+
+\section{Definitions of predicates and functions}\label{sec:sa-pp-defs}
+\begin{description}[style=nextline,leftmargin=1.5em]
+\item[Unused predicate definition removal (\opt{unused_predicate_definition_removal}, on)] For a definition $\forall \bar X\, (p(\bar X) \leftrightarrow F)$ where $p$ does not occur in $F$: if $p$ occurs elsewhere only positively (only negatively), $\leftrightarrow$ weakens to $\to$ ($\leftarrow$); if $p$ does not occur elsewhere, the definition is removed. Pure predicates (one polarity only) are removed too, with a model update recorded.
+\item[Function definition elimination (\opt{function_definition_elimination}, \code{all})] A unit clause $f(X_1,\dots,X_n) = t$ with distinct variables and $f$ not in $t$: with \code{all}, every $f(s_1,\dots,s_n)$ is replaced by $t\{X_i \mapsto s_i\}$ and the definition dropped; with \code{unused}, only unused definitions are removed.
+\end{description}
+
+\section{Equality transformations}\label{sec:sa-pp-equality}
+\begin{description}[style=nextline,leftmargin=1.5em]
+\item[Equality resolution with deletion (\opt{equality_resolution_with_deletion}, on)] Removes a disequality $X \neq t$ ($X$ not in $t$) from a clause by substituting $t$ for $X$.
+\item[Inequality splitting (\opt{inequality_splitting}, 0)] With threshold $w > 0$, a clause $C \lor s \neq t$ with ground $s$ of weight at least $w$ becomes $C \lor p(s)$, plus the unit $\neg p(t)$ for a fresh $p$.
+\item[Equality proxy (\opt{equality_proxy}, off)] Replaces equality by an ordinary predicate $E$ and adds axioms: \code{R} reflexivity, \code{S} symmetry, \code{T} transitivity, \code{C} congruence (values \code{R}, \code{RS}, \code{RST}, \code{RSTC}). Without \code{C} the result is incomplete and Vampire records it. It helps strategies that work better without superposition.
+\item[Twee goal transformation (\opt{twee_goal_transformation}, off)] Adds definitions $\mathit{sF}_i = t$ for ground subterms $t$ of the goal (with \code{full}, also non-ground ones), a goal-directed idea taken from the Twee prover.
+\item[Theory flattening (\opt{theory_flattening}, off)] Separates theory and non-theory parts of clauses with fresh variables.
+\end{description}
+
+\section{Clause-level eliminations}\label{sec:sa-pp-elim}
+\begin{description}[style=nextline,leftmargin=1.5em]
+\item[\ac{BCE} (\opt{blocked_clause_elimination}, off)] A clause $C \lor L$ is \kw{blocked} on $L$ if every resolvent on $L$ is a tautology; removing it preserves satisfiability, and the removal is recorded so that a model can be repaired.
+\item[Predicate elimination (\opt{predicate_elimination}, off)] A predicate that occurs at most once in every clause is removed by replacing its clauses with all pairwise resolvents (Khasidashvili and Korovin, 2016); the \code{multi} variant also handles repeated occurrences under conditions.
+\item[General splitting (\opt{general_splitting}, off)] Splits $C[X] \lor D[Y]$ into $S(Z) \lor C[X]$ and $\neg S(Z) \lor D[Y]$, with $Z$ the shared variables, to reduce the number of variables per clause.
+\item[Distinct group expansion (\opt{distinct_group_expansion_limit}, 140)] \ac{TPTP} \texttt{\$distinct} and distinct objects (double-quoted constants) are expanded into pairwise disequalities when the group has at most this many elements (0 means always). Distinct objects in higher-order problems are a user error.
+\end{description}
+
+\section{Theory axioms and answer literals}\label{sec:sa-pp-theory}
+When the problem uses interpreted symbols or datatypes, \cls{InterpretedNormalizer} first rewrites them into a normal set (for example $a > b$ becomes $b < a$, as in the \ac{SMTLIB} session of \cref{sec:sa-sessions}), then \cls{TheoryAxioms} adds the axioms for the symbols that occur: commutativity and associativity of addition, ordering axioms, and so on. \optval{theory_axioms}{some} adds a cheaper subset, \code{off} none. Details are in \cref{ch:theories}.
+
+For \ac{QA}, \cls{AnswerLiteralManager} adds the answer literal $\mathit{ans}(X_1,\dots,X_n)$ to each question before anything else, so the answer survives every later step (\cref{sec:sa-qa}).
+
+\section{A worked example}\label{sec:sa-pp-example}
+\lstinputlisting{examples/prepro.p}
+The command \textcolor{cCode}{\texttt{vampire -{}-mode clausify -{}-show\_preprocessing on prepro.p}} prints (trimmed):
+\begin{lstlisting}
+[PP] input: 1. ! [X0] : (p(X0) <=> ? [X1] : r(X0,X1)) [input]
+[PP] input: 4. ~ ! [X0] : (p(X0) => ? [X1] : q(X1)) [conjecture_negation 3]
+preprocess1 (rectify, simplify false true, flatten)
+unused predicate definition removal
+p: +(1) -(0) 0(1)
+[PP] definition 1 ... replaced by
+     5. ! [X0] : (p(X0) => ? [X1] : r(X0,X1)) [unused_predicate_definition_removal 1]
+preprocess 2 (ennf,flatten)
+[PP] ennf out: 6. ! [X0] : (? [X1] : r(X0,X1) | ~p(X0)) [ennf_transformation 5]
+[PP] ennf out: 8. ? [X0] : (! [X1] : ~q(X1) & p(X0)) [ennf_transformation 4]
+naming
+preprocess3 (nnf, flatten, skolemize)
+clausify
+[PP] clausify: 9. ! [X0] : (r(X0,sK0(X0)) | ~p(X0)) [skolemize 6]
+[PP] clausify: 10. ! [X1] : ~q(X1) & p(sK1) [skolemize 8]
+[PP] final: 11. r(X0,sK0(X0)) | ~p(X0) [cnf_transformation 9]
+[PP] final: 12. q(X1) | ~r(X0,X1) [cnf_transformation 7]
+[PP] final: 14. ~q(X1) [cnf_transformation 10]
+[PP] final: 13. p(sK1) [cnf_transformation 10]
+\end{lstlisting}
+What happened:
+\begin{enumerate}
+\item The occurrence count \textcolor{cCode}{\texttt{p: +(1) -(0) 0(1)}} says that outside its definition $p$ occurs once positively and never negatively. So only $p \to \exists Y\, r$ is needed: the definition weakens from $\leftrightarrow$ to $\to$ (unit 5).
+\item \ac{ENNF} turns implications into disjunctions and pushes the negation of the conjecture inside, turning $\neg\forall$ into $\exists$ (units 6 to 8).
+\item Naming found nothing worth naming (threshold 8).
+\item Skolemisation introduced $\mathit{sK}_0(X_0)$ for $Y$ (it depends on $X$) and the constant $\mathit{sK}_1$ for the existential of the negated conjecture.
+\item \ac{CNF} produced four clauses. Saturation refutes them in three resolution steps.
+\end{enumerate}
+With \optval{newcnf}{on} the same four clauses come out, numbered differently and with the literals in a different order.
+
+\section{What preprocessing preserves}\label{sec:sa-pp-preserve}
+\begin{itemize}
+\item Each step preserves satisfiability. Most also preserve equivalence; Skolemisation, naming, \ac{FOOL} elimination, the equality proxy and \ac{BCE} preserve only satisfiability (in an extended signature).
+\item Steps that may lose completeness report it (\code{reportIncompleteTransformation}): \ac{SInE} selection, and the equality proxy without congruence axioms. After them a saturation does not justify \szs{CounterSatisfiable}.
+\item Steps that remove symbols record \kw{model updates} (\code{Problem::interferences}): trivial predicates, eliminated predicates and functions, flipped polarities, blocked clauses. They are printed, last first, in the ``Definitions and Model Updates'' block, so that a model of the final clauses can be turned into a model of the input.
+\end{itemize}

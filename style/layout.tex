@@ -1,0 +1,56 @@
+% Boxes are never split across pages: a box that does not fit moves whole to the next page.
+\tcbset{guidebox/.style={enhanced,boxrule=0.5pt,arc=1.5pt,left=6pt,right=6pt,top=4pt,bottom=4pt,fonttitle=\bfseries\small,before skip=8pt,after skip=8pt}}
+\NewTColorBox{definition}{ o }{guidebox,colback=cConcept!4,colframe=cConcept!55,colbacktitle=cConcept!12,coltitle=cConcept!80!black,title={Definition\IfValueT{#1}{: #1}}}
+\NewTColorBox{theorem}{ o }{guidebox,colback=cRule!4,colframe=cRule!50,colbacktitle=cRule!12,coltitle=cRule!80!black,title={Theorem\IfValueT{#1}{: #1}}}
+\NewTColorBox{example}{ o }{guidebox,colback=softgray,colframe=black!25,colbacktitle=black!8,coltitle=black!80,title={Example\IfValueT{#1}{: #1}}}
+\NewTColorBox{invampire}{ o }{guidebox,colback=cCode!4,colframe=cCode!50,colbacktitle=cCode!12,coltitle=cCode!80!black,title={In Vampire\IfValueT{#1}{: #1}}}
+\NewTColorBox{keypoint}{ o }{guidebox,colback=cOption!5,colframe=cOption!55,colbacktitle=cOption!12,coltitle=cOption!80!black,title={Key point\IfValueT{#1}{: #1}}}
+
+
+% Code blocks are never split across pages either: each lstlisting sits in a minipage,
+% so one that does not fit moves whole to the next page.
+\AddToHook{env/lstlisting/before}{\par\addvspace{4pt}\noindent\begin{minipage}{\linewidth}}
+\AddToHook{env/lstlisting/after}{\end{minipage}\par\addvspace{4pt}}
+\lstset{basicstyle=\ttfamily\footnotesize,breaklines=true,columns=fullflexible,keepspaces=true,showstringspaces=false,backgroundcolor=\color{softgray},frame=single,rulecolor=\color{black!12},framesep=5pt,xleftmargin=5pt,xrightmargin=5pt,aboveskip=7pt,belowskip=7pt}
+
+
+\titleformat{\part}[display]{\centering\Huge\bfseries\color{linkblue}}{\partname~\thepart}{14pt}{}
+\titleformat{\chapter}[hang]{\LARGE\bfseries\color{linkblue}}{\thechapter}{0.6em}{}
+\titlespacing*{\chapter}{0pt}{0pt}{14pt}
+\titleformat{\section}{\Large\bfseries\color{linkblue}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\large\bfseries\color{linkblue!85}}{\thesubsection}{0.6em}{}
+\titleformat{\subsubsection}{\normalsize\bfseries}{}{0pt}{}
+\titlespacing*{\section}{0pt}{14pt}{5pt}
+\titlespacing*{\subsection}{0pt}{11pt}{4pt}
+
+% Local contents at the start of a chapter: put \chaptertoc right after \chapter{...}.
+\newcommand{\chaptertoc}{\begingroup
+  \etocsetnexttocdepth{subsection}%
+  \etocsettocstyle{\par\noindent{\small\bfseries\color{linkblue}In this chapter}\par\vspace{1pt}{\color{black!25}\hrule}\vspace{2pt}\small}{\par\vspace{2pt}{\color{black!25}\hrule}\vspace{8pt}}%
+  \localtableofcontents\endgroup}
+
+
+% Every page carries links back to the contents, the legend, the glossary and the index.
+\newcommand{\navlinks}{\small\hyperlink{toc}{\textcolor{linkblue}{\textbf{$\uparrow$\,Contents}}}\quad\hyperlink{legend}{\textcolor{linkblue}{Legend}}\quad\hyperlink{glossary}{\textcolor{linkblue}{Glossary}}\quad\hyperlink{index}{\textcolor{linkblue}{Index}}}
+\newcommand{\legendline}{\scriptsize
+  \textcolor{cConcept}{$\blacksquare$\,concept}\enspace
+  \textcolor{cRule}{$\blacksquare$\,rule}\enspace
+  \textcolor{cOption}{$\blacksquare$\,option}\enspace
+  \textcolor{cCode}{$\blacksquare$\,code}\enspace
+  \textcolor{cStatus}{$\blacksquare$\,status}\enspace
+  \textcolor{cAcr}{$\blacksquare$\,acronym}}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\color{black!55}\truncate{0.56\textwidth}{\nouppercase{\leftmark}}}
+\fancyhead[R]{\navlinks}
+\fancyfoot[L]{\hyperlink{legend}{\legendline}}
+\fancyfoot[R]{\small\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\fancypagestyle{plain}{\fancyhf{}\fancyhead[R]{\navlinks}\fancyfoot[L]{\hyperlink{legend}{\legendline}}\fancyfoot[R]{\small\thepage}\renewcommand{\headrulewidth}{0.3pt}}
+\indexsetup{othercode=\hypertarget{index}{}\small}
+
+\begingroup\catcode`\_=12
+\input{glossary}
+\endgroup
+\newcommand{\pIIIcmd}[1]{\textcolor{cCode}{\texttt{#1}}}
+\input{generated/version}

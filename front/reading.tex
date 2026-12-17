@@ -1,0 +1,42 @@
+\chapter*{How to read this book}\label{legend}\hypertarget{legend}{}
+\addcontentsline{toc}{chapter}{How to read this book}
+\markboth{How to read this book}{How to read this book}
+
+\section*{Choose a starting point}
+\begin{description}[style=nextline,leftmargin=1em]
+\item[Run Vampire.] Start with \cref{ch:running}. Choose a task in \cref{ch:capabilities} and run the matching file in \code{examples/}. Commands that use a bare file name assume that directory as the working directory.
+\item[Follow an inference.] Start with \cref{ch:resolution} for the derivation on the cover. Continue with \cref{ch:equality,ch:superposition} to see how rewriting changes proof search. For the notation, start at \cref{ch:prop}.
+\item[Read the implementation.] Follow a problem from \cref{ch:architecture} through \cref{ch:preprocessing} to \cref{ch:saturation-impl}. Select a linked source path in the text to open the corresponding revision on GitHub.
+\item[Change a strategy.] Pick one setting in \cref{ch:key-options}. Follow its long name to the reference for defaults and possible values. Hold the other settings fixed and compare the resulting proofs.
+\end{description}
+
+\section*{Colour legend}
+Use the links at the top of each page to return to the contents or look up a term.
+\begin{center}
+\renewcommand{\arraystretch}{1.14}
+\small\begin{tabularx}{0.95\textwidth}{@{}p{0.22\textwidth}X@{}}
+\toprule
+\textbf{Colour} & \textbf{What it marks} \\
+\midrule
+\textcolor{cConcept}{\textbf{concept}} & A logical or mathematical concept. Bold where it is defined, plain where it is used again. \textcolor{cConcept}{\textbf{unifier}}, \textcolor{cConcept}{saturation}. \\
+\textcolor{cRule}{\textsl{rule}} & An inference rule or a step of a calculus. \textcolor{cRule}{\textsl{superposition}}, \textcolor{cRule}{\textsl{binary resolution}}. \\
+\textcolor{cOption}{\texttt{--option}} & A Vampire command-line option, with its value when one is given. \textcolor{cOption}{\optfmt{saturation_algorithm}~\texttt{lrs}}, short form \textcolor{cOption}{\soptfmt{sa}}. \\
+\textcolor{cCode}{\filefmt{code}} & A source file, class or function. \textcolor{cCode}{\filefmt{Saturation/SaturationAlgorithm.cpp}}. \\
+\textcolor{cStatus}{\textsf{status}} & A result status of the SZS ontology or another solver answer. \textcolor{cStatus}{\textsf{Theorem}}, \textcolor{cStatus}{\textsf{CounterSatisfiable}}. \\
+\textcolor{cAcr}{acronym} & An acronym. The link jumps to the glossary. The first time an acronym appears in a section it is spelled out, for example ``Conjunctive Normal Form (\textcolor{cAcr}{CNF})''. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+
+\section*{Edition}
+\input{front/notice}
+
+This edition covers the Release build of Vampire \VampireVersion{} with Z3 4.14 and CaDiCaL 2.1.3. Proof excerpts omit some lines. Clause numbers and timings can vary between runs. The option descriptions come from Vampire under its \href{https://github.com/vprover/vampire/blob/\VampireCommit/LICENCE}{modified BSD licence}, reproduced at the end of the book.
+\cleardoublepage
+\chapter*{Contents}\hypertarget{toc}{}
+\markboth{Contents}{Contents}
+\pdfbookmark[0]{Contents}{contents}
+\etocsettocstyle{}{}
+\etocsetnexttocdepth{section}
+\tableofcontents

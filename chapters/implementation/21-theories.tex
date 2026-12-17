@@ -1,0 +1,149 @@
+\chapter{Theory reasoning}\label{ch:theories}
+\chaptertoc
+\sloppy
+
+\section{Interpreted symbols}\label{sec:sb-interpreted}
+
+\begin{definition}[Interpreted symbol]
+An \kwdef{interpreted symbol} has a fixed meaning given by a background theory: \texttt{\$sum}, \texttt{\$product}, \texttt{\$less} and the numerals over \texttt{\$int}, \texttt{\$rat} and \texttt{\$real}; array select and store; datatype constructors and destructors. All other symbols are uninterpreted and range over all models.
+\end{definition}
+
+The theory is described in \file{Kernel/Theory.hpp}, where every interpreted operation is an \code{Interpretation} value (\code{INT_PLUS}, \code{RAT_LESS}, \code{INT_QUOTIENT_E}, \dots). Before theory axioms are added, \cls{InterpretedNormalizer} rewrites derived symbols into a smaller set (for example \texttt{\$greater} into \texttt{\$less} with swapped arguments), so later steps only see normalised symbols.
+
+First-order reasoning modulo arithmetic is not semi-decidable in general (it can express the integers with multiplication). Vampire combines several incomplete techniques that work well in practice. \cls{Options::complete} returns false whenever interpreted arithmetic is present, so Vampire never reports \szs{Satisfiable} from a saturation of an arithmetic problem.
+
+\section{Evaluation and arithmetic simplification}\label{sec:sb-evaluation}
+
+\begin{itemize}
+\item \cls{InterpretedEvaluation} (\file{Inferences/InterpretedEvaluation.cpp}) evaluates ground arithmetic: $2+3$ becomes $5$, $1 < 2$ becomes true and is removed. It is the default (\optval{evaluation}{simple}).
+\item \cls{PolynomialEvaluationRule} brings arithmetic terms to a polynomial normal form (\code{ev=cautious} or \code{force}). In rare cases the normal form is not smaller in the term ordering; \code{cautious} then adds the normalised clause instead of replacing the premise, \code{force} replaces it anyway and may break completeness.
+\item \cls{Cancellation} (\opt{cancellation}), \cls{GaussianVariableElimination} (\opt{gaussian_variable_elimination}, for example $6x \neq 2y \lor p(x,y) \Rightarrow p(2y/6, y)$), the arithmetic subterm generalisations (\opt{arithmetic_subterm_generalizations}) and \cls{PushUnaryMinus} come from the paper ``Making Theory Reasoning Simpler'' (\ac{TACAS} 2021). Each has the same \code{cautious}/\code{force} distinction.
+\end{itemize}
+
+\section{Theory axioms}\label{sec:sb-theory-axioms}
+
+\cls{TheoryAxioms::apply} (\file{Shell/TheoryAxioms.cpp}) adds axioms for the interpreted operations that actually occur. For integers with only addition and ordering it adds commutative group axioms for $+$, total order axioms for $<$, monotonicity ($x<y \to x+z < y+z$) and the integer-specific $\neg(x<y) \lor \neg(y < x+1)$. With multiplication, division, divisibility, floor, ceiling, round or truncation it adds the corresponding axiom groups; rationals and reals get the field versions; arrays get read-over-write (\cls{addArrayWriteAxioms}) and extensionality. Each axiom is marked cheap or expensive; \opt{theory_axioms} (\sopt{tha}) chooses \code{on} (all, default), \code{some} (cheap only) or \code{off}. \opt{show_theory_axioms} prints them.
+
+\begin{keypoint}
+Theory axioms make arithmetic reasoning possible by plain superposition, but they are prolific: commutativity and associativity alone generate many clauses. This is why the portfolio has strategies with \code{sos=theory} (theory axioms in the set of support) and theory split queues (\sopt{thsq}).
+\end{keypoint}
+
+\section{Theory instantiation}\label{sec:sb-thi}
+
+\begin{definition}[Theory instantiation]
+\kwdef{Theory instantiation} (Reger, Suda and Voronkov, ``Unification with Abstraction and Theory Instantiation in Saturation-Based Reasoning'', \ac{TACAS} 2018) takes a clause $T[\bar x] \lor C[\bar x]$ where $T$ is a pure theory part, asks an \ac{SMT} solver for terms $\bar t$ such that $\neg T[\bar t]$ is valid, and derives $C[\bar t]$.
+\end{definition}
+
+For example, from $x \geq 5 \lor p(x)$ the solver can propose $x := 0$, since $\neg(0 \geq 5)$ holds, giving $p(0)$. The rule is \cls{TheoryInstAndSimp} (\file{Inferences/TheoryInstAndSimp.cpp}), available only in builds with Z3 (\code{VZ3}). \opt{theory_instantiation} (\sopt{thi}) selects which theory literals form $T$: \code{all}, \code{strong} (interpreted predicates but no positive equalities), \code{neg_eq} (negative equalities), \code{overlap}; \code{new} and \code{full} are deprecated. \opt{theory_instantiation_tautology_deletion} deletes clauses whose theory part is valid; \opt{theory_instantiation_generalisation} asks for more general instances (useful with datatypes, at the price of two solver calls).
+
+\section{Unification with abstraction}\label{sec:sb-uwa}
+
+\begin{definition}[Unification with abstraction]
+\ac{UWA} replaces failure of unification on interpreted terms by a constraint. Instead of failing to unify $s$ and $t$, it unifies the rest and adds the literal $s \neq t$ to the conclusion. It comes from the same \ac{TACAS} 2018 paper as theory instantiation.
+\end{definition}
+
+\begin{example}
+Resolving $p(1) \lor C$ with $\neg p(a+2)$ fails syntactically. With \ac{UWA} it produces $C \lor 1 \neq a+2$, and arithmetic reasoning can later solve the constraint ($a = -1$) or refute it.
+\end{example}
+
+\opt{unification_with_abstraction} (\sopt{uwa}) chooses when to abstract (\file{Kernel/UnificationWithAbstraction.cpp}):
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}p{0.27\textwidth}X@{}}
+\toprule
+\textbf{Value} & \textbf{Abstract when} \\
+\midrule
+\code{off} & never \\
+\code{interpreted_only} & both terms have interpreted top symbols \\
+\code{one_side_interpreted} & at least one does \\
+\code{one_side_constant} & one is an interpreted constant (a numeral) \\
+\code{all}, \code{ground} & always; only when both are ground \\
+\code{func_ext} & for functional extensionality in higher-order problems \\
+\code{alasca_one_interp}, \code{alasca_can_abstract}, \code{alasca_main}, \code{alasca_main_floor} & the \ac{ALASCA} variants (\ac{LPAR} 2023, ``Refining Unification with Abstraction'') \\
+\code{hol} & higher-order parts whose unification is undecidable \\
+\code{auto} (default) & resolved before saturation (below) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\cls{Options::resolveAwayAutoValues} turns \code{auto} into \code{alasca_main_floor} when \ac{ALASCA} is on and applies, into \code{hol} with fixed-point iteration on higher-order problems, and into \code{off} otherwise. \opt{unification_with_abstraction_fixed_point_iteration} (\sopt{uwa_fpi}) reruns the abstracting unifier to avoid unnecessary constraints that depend on argument order. Any \ac{UWA} other than \code{off} makes \cls{Options::complete} false, because spurious saturations become possible.
+
+\section{ALASCA}\label{sec:sb-alasca}
+
+\begin{definition}[ALASCA]
+\ac{ALASCA} is a superposition calculus for first-order logic with linear real arithmetic and uninterpreted functions (Korovin, Kov\'acs, Reger, Schoisswohl, Voronkov; \ac{TACAS} 2023). It works on arithmetic literals normalised to the form $\sum k_i t_i \mathrel{\diamond} 0$ with $\diamond \in \{>, \geq, =, \neq\}$ and replaces axiom-based arithmetic by dedicated inference rules.
+\end{definition}
+
+\begin{keypoint}[Off by default in this revision]
+The option texts of \opt{unification_with_abstraction} and \opt{term_ordering} say \ac{ALASCA} is ``on by default'', but the code default of \opt{abstracting_linear_arithmetic_superposition_calculus} (\sopt{alasca}) is \code{false}. \ac{ALASCA} runs only when switched on and when the problem contains arithmetic it handles (\code{doesAlascaTakeOver}).
+\end{keypoint}
+
+When \ac{ALASCA} takes over, \cls{createFromOptions} does not register ordinary superposition, binary resolution or equality factoring; it registers \ac{ALASCA}'s versions (\folder{Inferences/ALASCA/}):
+\begin{itemize}
+\item \cls{ALASCA::Superposition}, \cls{ALASCA::BinaryResolution}, \cls{ALASCA::EqFactoring}: the standard rules adapted to arithmetic normal forms.
+\item \cls{ALASCA::FourierMotzkin}: from $s + t > 0$ and $-s + u > 0$ derive $t + u > 0$, the first-order lifting of Fourier--Motzkin elimination; \cls{IntegerFourierMotzkin} and \cls{FloorFourierMotzkin} handle integers and floor.
+\item \cls{ALASCA::InequalityFactoring}, \cls{ALASCA::TermFactoring}: factoring rules for inequalities and repeated subterms.
+\item \cls{ALASCA::VariableElimination} or, by default, \cls{ALASCA::VirasQuantifierElimination}: eliminate variables that occur only in arithmetic positions.
+\item \cls{ALASCA::Coherence}, \cls{CoherenceNormalization}, \cls{FloorBounds}: reasoning about floor and the integer--real interface.
+\item Immediate simplifications: \cls{ALASCA::Normalization}, \cls{ALASCA::TautologyDeletion}, \cls{FloorElimination}, and optionally abstraction (\opt{alasca_abstraction}) and strong inequality normalisation; demodulation (\opt{alasca_demodulation}) as forward and backward simplification.
+\end{itemize}
+With \ac{ALASCA} the \code{auto_kbo} ordering resolves to one of the arithmetic-aware orderings QKBO or LAKBO, depending on the mix of integer and real arithmetic (\file{Kernel/QKbo.cpp}).
+
+\section{VIRAS}\label{sec:sb-viras}
+
+\begin{definition}[VIRAS]
+\ac{VIRAS} is a conflict-driven quantifier elimination method for linear integer-real arithmetic (\ac{LPAR} 2024, ``\ac{VIRAS}: Conflict-Driven Quantifier Elimination for Integer-Real Arithmetic''). In Vampire it eliminates a variable from a clause by replacing it with finitely many candidate terms, as virtual substitution does in classical quantifier elimination.
+\end{definition}
+
+The option is \opt{virtual_integer_real_arithmetic_substitution} (\sopt{viras}), on by default but only useful together with \ac{ALASCA}; when it is off, \ac{ALASCA} uses its older \cls{VariableElimination}. The algorithm itself is a separate library, the git submodule \folder{viras/}, called through \file{Inferences/ALASCA/VirasInterfacing.hpp}. A plain \code{git archive} of Vampire leaves that directory empty; CMake checks it out automatically when building from a git clone.
+
+\section{Arrays}\label{sec:sb-arrays}
+
+Arrays are handled by axioms. \cls{addArrayWriteAxioms} adds read-over-write: $\mathit{select}(\mathit{store}(a,i,v), i) = v$ and $i = j \lor \mathit{select}(\mathit{store}(a,i,v), j) = \mathit{select}(a,j)$. \cls{addArrayExtensionalityAxioms} adds extensionality with a fresh ``difference'' function. \ac{UWA} and theory instantiation can help with array indices. Arrays make \cls{Options::complete} false.
+
+\section{Datatypes (term algebras)}\label{sec:sb-datatypes}
+
+\begin{definition}[Term algebra]
+A \kwdef{term algebra} is a sort whose elements are exactly the finite terms built from its constructors, such as lists from \code{nil} and \code{cons}. Its theory says constructors are injective, distinct constructors give distinct values, every value is built by some constructor (exhaustiveness), and no term is a proper subterm of itself (acyclicity).
+\end{definition}
+
+Datatypes come from \ac{SMTLIB} \code{declare-datatypes} or from \ac{TPTP} extensions. Vampire supports them in two ways:
+\begin{itemize}
+\item Axioms (\cls{TheoryAxioms::addExhaustivenessAxiom}, \code{addDistinctnessAxiom}, \code{addInjectivityAxiom}, \code{addDiscriminationAxiom}, \code{addAcyclicityAxiom}); \opt{term_algebra_exhaustiveness_axiom} (\sopt{taea}, default on).
+\item Rules (\file{Inferences/TermAlgebraReasoning.cpp}), switched by \opt{term_algebra_rules} (\sopt{tar}, default on): distinctness ($c_1(\dots) = c_2(\dots) \lor A \Rightarrow A$ for distinct constructors), distinctness tautology deletion, injectivity, negative injectivity.
+\end{itemize}
+Acyclicity needs care because it is not first-order axiomatisable without a subterm predicate. \opt{term_algebra_acyclicity} (\sopt{tac}) chooses \code{off} (default; sound but incomplete), \code{axiom} (subterm predicate with transitivity axioms), \code{rule} (a dedicated hyper-resolution rule, \cls{AcyclicityGIE}) or \code{light} (\cls{AcyclicityGIE1}: derive disequalities between a term and its known subterms). Codatatypes (infinite terms) have different semantics and do not get the acyclicity treatment.
+
+\section{Induction}\label{sec:sb-induction}
+
+\begin{definition}[Induction in saturation]
+\kwdef{Induction in saturation} (Reger and Voronkov, \ac{CADE} 2019, and later work with Hajdu, Hozzov\'a, Kov\'acs and Schoisswohl) adds instances of induction schemata as clauses during proof search. When a clause such as $\neg L[t]$ appears, where $t$ is a term of an inductive sort (typically a Skolem constant from the negated goal), the rule adds the clausal form of an induction axiom for $L$, chosen so that it resolves with the premise.
+\end{definition}
+
+\begin{example}
+From the negated goal $\neg(\mathit{len}(\mathit{app}(\sigma, \mathit{nil})) = \mathit{len}(\sigma))$ with Skolem list $\sigma$, structural induction adds
+$\big(L[\mathit{nil}] \land \forall x\,\forall y\,(L[y] \to L[\mathit{cons}(x,y)])\big) \to \forall z\, L[z]$
+for $L[z] = (\mathit{len}(\mathit{app}(z,\mathit{nil})) = \mathit{len}(z))$. Resolving its clausal form with the premise leaves the base case and the step case as new goals.
+\end{example}
+
+\begin{invampire}[The induction code]
+\cls{Induction} (\file{Inferences/Induction.cpp}) is a generating inference. For each premise that \code{InductionHelper::isInductionClause} accepts, \code{processLiteral} finds induction terms through \cls{InductionTermIndex} and \cls{StructInductionTermIndex}, builds an \cls{InductionContext}, instantiates an \cls{InductionTemplate} (\file{Kernel/InductionTemplate.hpp}: cases with hypotheses and a conclusion), clausifies the formula and resolves the result against the premises (inference \code{INDUCTION_HYPERRESOLUTION}). Integer induction uses bounds found in \cls{UnitIntegerComparisonLiteralIndex} and produces up, down, finite-interval or default-bound schemata. \cls{InductionFormulaIndex} remembers induction formulas already added so they are not repeated.
+\end{invampire}
+
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}p{0.45\textwidth}X@{}}
+\toprule
+\textbf{Option (default)} & \textbf{Effect} \\
+\midrule
+\opt{induction}, \sopt{ind} (none) & \code{struct}, \code{int} or \code{both}. \\
+\opt{structural_induction_kind}, \sopt{sik} (one) & Schema: \code{one}, \code{two}, \code{three}, \code{recursion}, \code{all}. \\
+\opt{int_induction_kind}, \sopt{iik} (one) & Integer schema kind. \\
+\opt{int_induction_interval} (both) & Infinite intervals, finite intervals, or both. \\
+\opt{induction_max_depth}, \sopt{indmd} (0) & Bound on nested induction (0: none). \\
+\opt{induction_neg_only}, \opt{induction_unit_only}, \opt{induction_ground_only} (on) & Restrict premises to negative, unit, ground literals. \\
+\opt{induction_on_complex_terms}, \sopt{indoct} (off) & Induct on compound ground terms, not only constants. \\
+\opt{induction_gen}, \sopt{indgen} (off) & Induction with generalisation over occurrences. \\
+\opt{induction_strengthen_hypothesis} (off) & Generalise other Skolems in hypotheses. \\
+\opt{non_unit_induction}, \sopt{nui} (off) & Induct on clause sets, not only units. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The portfolio has dedicated schedules: \code{induction}, \code{struct_induction}, \code{struct_induction_tip}, \code{integer_induction}, \code{intind_oeis}.

@@ -1,0 +1,7 @@
+(set-logic UFDT)
+(declare-datatypes ((Nat 0)) (((zero) (s (pred Nat)))))
+(declare-fun plus (Nat Nat) Nat)
+(assert (forall ((y Nat)) (= (plus zero y) y)))
+(assert (forall ((x Nat) (y Nat)) (= (plus (s x) y) (s (plus x y)))))
+(assert (not (forall ((x Nat)) (= (plus x zero) x))))
+(check-sat)

@@ -1,0 +1,244 @@
+\chapter{Equality, rewriting and term orderings}\label{ch:equality}
+\chaptertoc
+
+Equality is the hardest predicate for a prover. It occurs in almost every real problem, and its naive treatment makes the search explode. This chapter builds the tools that make equality reasoning efficient: rewriting and the orderings that decide in which direction an equation may be used. \Cref{ch:superposition} turns these tools into a complete calculus.
+
+\section{Equality as a predicate}\label{sec:lb-eq-predicate}
+
+\begin{definition}[Equality]
+\kwdef{Equality} is the binary predicate $\simeq$ whose interpretation in every structure is the identity relation on the domain: $s \simeq t$ is true exactly when $s$ and $t$ denote the same element.
+\end{definition}
+
+Write $s \simeq t$ for a positive equality literal and $s \not\simeq t$ for its negation, so that the symbol $=$ stays free for identity of syntax. A literal $s \simeq t$ is symmetric: $s \simeq t$ and $t \simeq s$ are the same literal.
+
+Logics \emph{with} equality fix this interpretation. A prover for first-order logic with equality must find proofs that hold in all such \kw{normal} structures, not in structures where $\simeq$ is some arbitrary relation.
+
+\section{The equality axioms}\label{sec:lb-eq-axioms}
+
+\begin{definition}[Equality axioms]
+For a signature $\Sigma$, the \kwdef{equality axioms} are:
+\begin{itemize}
+\item reflexivity: $x \simeq x$;
+\item symmetry: $x \not\simeq y \lor y \simeq x$;
+\item transitivity: $x \not\simeq y \lor y \not\simeq z \lor x \simeq z$;
+\item function congruence, one clause for each $n$-ary function symbol $f$:\\
+$x_1 \not\simeq y_1 \lor \dots \lor x_n \not\simeq y_n \lor f(x_1,\dots,x_n) \simeq f(y_1,\dots,y_n)$;
+\item predicate congruence, one clause for each $n$-ary predicate symbol $p$:\\
+$x_1 \not\simeq y_1 \lor \dots \lor x_n \not\simeq y_n \lor \neg p(x_1,\dots,x_n) \lor p(y_1,\dots,y_n)$.
+\end{itemize}
+\end{definition}
+
+\begin{theorem}[Reduction of equality to a predicate]
+A set of clauses $S$ is satisfiable in a structure where $\simeq$ is identity if and only if $S$ together with the equality axioms is satisfiable when $\simeq$ is treated as an ordinary predicate symbol.
+\end{theorem}
+
+The reason: in any model of the axioms, $\simeq$ is a congruence relation, and the quotient of the model by that congruence is a normal model of $S$. So plain resolution plus the axioms is complete for equality.
+
+\subsection{Why adding the axioms is hopeless}\label{sec:lb-eq-hopeless}
+
+The axioms are complete but useless in practice:
+\begin{itemize}
+\item Symmetry and transitivity resolve with every equality literal in every clause, in both directions, producing endless chains $a \simeq b$, $b \simeq a$, $a \simeq c$, \dots
+\item Congruence clauses have one variable per argument and match any term at any position. With $k$ equations and a term of depth $d$, the number of derivable equal terms grows exponentially.
+\item None of these inferences is ever ruled out: the search has no notion of a ``useful direction'' for an equation.
+\end{itemize}
+
+\begin{invampire}[Equality proxy]
+Vampire can still do this transformation, for experiments and for some strategies: \opt{equality_proxy} (\sopt{ep}) replaces $s \simeq t$ by a fresh predicate $E(s,t)$ and adds reflexivity plus the axioms selected by the value: \texttt{R}, \texttt{RS}, \texttt{RST} or \texttt{RSTC} (\texttt{C} adds congruence). The default is \texttt{off}: equality is handled natively by superposition. Implementation: \file{Shell/EqualityProxy.cpp}.
+\end{invampire}
+
+\section{Paramodulation}\label{sec:lb-paramodulation}
+
+\begin{definition}[Paramodulation]
+\rul{Paramodulation} (Robinson and Wos, 1969) replaces a subterm using an equation, after unification:
+\[
+\frac{l \simeq r \lor C \qquad L[u] \lor D}{(L[r] \lor C \lor D)\sigma}\qquad \sigma = \operatorname{mgu}(l,u).
+\]
+\end{definition}
+
+Paramodulation builds congruence and transitivity into one rule, so the congruence axioms are no longer needed (only reflexivity, as $x \simeq x$, or the rule of equality resolution). It is complete, but it has no restrictions: it rewrites in both directions ($l$ by $r$ and $r$ by $l$), into every subterm, including variables. The search space is still huge. \rul{Superposition} is paramodulation restricted by an ordering, and the ordering is what makes it practical.
+
+\section{Term rewriting systems}\label{sec:lb-trs}
+
+\begin{definition}[Rewrite rule, rewrite relation]
+A \kwdef{rewrite rule} is an oriented equation $l \to r$ where $l$ is not a variable and every variable of $r$ occurs in $l$. A \ac{TRS} $R$ is a set of rewrite rules. A term $s$ \kwdef{rewrites} to $t$, written $s \to_R t$, if $s$ contains an instance $l\sigma$ of the left side of some rule at some position, and $t$ is $s$ with that occurrence replaced by $r\sigma$.
+\end{definition}
+
+A term is in \kwdef{normal form} if no rule applies to it. Write $\to^*$ for zero or more steps and $\leftrightarrow^*$ for the equivalence generated by the rules used in both directions. By Birkhoff's theorem, $s \leftrightarrow^*_E t$ holds exactly when the equation $s \simeq t$ follows from the equations $E$.
+
+\subsection{Termination}\label{sec:lb-termination}
+\begin{definition}[Termination]
+A \ac{TRS} is \kwdef{terminating} if there is no infinite rewrite sequence $t_0 \to t_1 \to t_2 \to \cdots$.
+\end{definition}
+Termination guarantees that every term has at least one normal form, reachable by rewriting greedily. It is undecidable in general, so in practice it is proved with a reduction ordering (\cref{sec:lb-reduction-orderings}): if $l \succ r$ for every rule, the system terminates.
+
+\subsection{Confluence}\label{sec:lb-confluence}
+\begin{definition}[Confluence]
+A \ac{TRS} is \kwdef{confluent} if whenever $t \to^* t_1$ and $t \to^* t_2$, there is a term $t'$ with $t_1 \to^* t'$ and $t_2 \to^* t'$. A system that is terminating and confluent is \kwdef{convergent}.
+\end{definition}
+
+In a convergent system, every term has exactly one normal form, and $s \leftrightarrow^* t$ holds if and only if $s$ and $t$ have the same normal form. The word problem ``does $E \models s \simeq t$?'' becomes: rewrite both sides to normal form and compare. This is the ideal that completion and superposition approximate.
+
+\subsection{Critical pairs}\label{sec:lb-critical-pairs}
+\begin{definition}[Critical pair]
+Let $l_1 \to r_1$ and $l_2 \to r_2$ be rules with disjoint variables, and let $u$ be a non-variable subterm of $l_1$ at position $p$ such that $\sigma = \operatorname{mgu}(u, l_2)$ exists. The term $l_1\sigma$ can be rewritten in two ways: to $r_1\sigma$ and to $l_1\sigma[r_2\sigma]_p$. The pair $\langle r_1\sigma,\ l_1\sigma[r_2\sigma]_p\rangle$ is a \kwdef{critical pair}.
+\end{definition}
+
+\begin{theorem}[Critical pair lemma, Knuth and Bendix]
+A terminating \ac{TRS} is confluent if and only if every critical pair is joinable, that is, both terms of the pair rewrite to a common term.
+\end{theorem}
+
+Since a finite system has finitely many critical pairs, confluence of a terminating finite system is decidable.
+
+\begin{example}[A critical pair in group theory]
+Take the rules
+\[
+(1)\ e \cdot x \to x \qquad (2)\ i(x) \cdot x \to e \qquad (3)\ (x \cdot y) \cdot z \to x \cdot (y \cdot z).
+\]
+The left side of (2), $i(x)\cdot x$, unifies with the subterm $x' \cdot y'$ of the left side of (3), $(x' \cdot y') \cdot z$. The overlap term is $(i(x) \cdot x) \cdot z$. Rule (3) gives $i(x) \cdot (x \cdot z)$; rule (2) gives $e \cdot z$, then rule (1) gives $z$. The critical pair is $\langle i(x)\cdot(x \cdot z),\ z\rangle$. Neither side rewrites further, so the system is not confluent, and completion adds the new rule $i(x)\cdot(x\cdot z) \to z$. This is exactly the step Vampire performs in clause 13 and clause 16 of the proof in \cref{sec:lb-sup-example}.
+\end{example}
+
+\section{Knuth-Bendix completion}\label{sec:lb-completion}
+
+\begin{definition}[Completion]
+\kwdef{Knuth-Bendix completion} takes a set of equations $E$ and a reduction ordering $\succ$ and tries to build a convergent \ac{TRS} $R$ with the same equational theory. It repeats:
+\begin{enumerate}
+\item orient each equation $s \simeq t$ into $s \to t$ if $s \succ t$, or $t \to s$ if $t \succ s$; \textbf{fail} if neither holds;
+\item compute critical pairs of $R$, rewrite both sides to normal form, and add the non-trivial ones as new equations;
+\item simplify: rewrite rules by other rules and delete the ones that become trivial or redundant.
+\end{enumerate}
+\end{definition}
+
+Completion has three possible outcomes: it terminates with a convergent system (the word problem is now decidable), it fails on an equation it cannot orient, or it runs forever.
+
+Commutativity, $x \cdot y \simeq y \cdot x$, cannot be oriented by any reduction ordering, because both sides are variants of each other. \kwdef{Unfailing completion} (Bachmair, Dershowitz and Plaisted, 1989) removes the failure case: unorientable equations are kept and used only for \kw{ordered rewriting}, where an instance $l\sigma \to r\sigma$ is applied only when $l\sigma \succ r\sigma$ holds for that particular instance. With a ground-total ordering, unfailing completion is a complete semi-decision procedure for unit equational problems. Superposition is the extension of unfailing completion from equations to clauses.
+
+\section{Reduction and simplification orderings}\label{sec:lb-reduction-orderings}
+
+\begin{definition}[Reduction ordering]
+A strict partial order $\succ$ on terms is a \kwdef{reduction ordering} if it is
+\begin{itemize}
+\item \kw{well-founded}: there is no infinite chain $t_0 \succ t_1 \succ t_2 \succ \cdots$;
+\item \kw{stable under substitution}: $s \succ t$ implies $s\sigma \succ t\sigma$ for every substitution $\sigma$;
+\item \kw{monotone} (compatible with contexts): $s \succ t$ implies $u[s] \succ u[t]$ for every context $u[\,]$.
+\end{itemize}
+\end{definition}
+
+Stability lets one check $l \succ r$ once for a rule and use it for every instance. Monotonicity lets one rewrite inside any context and still go down. Together with well-foundedness they give: if $l \succ r$ for all rules, rewriting terminates.
+
+\begin{definition}[Simplification ordering]
+A reduction ordering is a \kwdef{simplification ordering} if it also has the \kw{subterm property}: $t[s] \succ s$ for every proper subterm $s$ of $t$.
+\end{definition}
+
+For finite signatures, every monotone ordering with the subterm property is well-founded (Kruskal's tree theorem), so simplification orderings are reduction orderings for free. The superposition calculus needs a simplification ordering that is \kw{total on ground terms}: any two distinct ground terms are comparable. \ac{KBO} and \ac{LPO} both satisfy this when the precedence is total.
+
+\begin{keypoint}
+On non-ground terms the ordering is only partial: $x \cdot y$ and $y \cdot x$ are incomparable, and so are $x$ and $f(y)$. Every side condition of the form ``$l\sigma \not\preceq r\sigma$'' in \cref{ch:superposition} is checked on the actual instance, and incomparable pairs are allowed through.
+\end{keypoint}
+
+\section{Symbol precedence}\label{sec:lb-precedence}
+
+\begin{definition}[Precedence]
+A \kwdef{precedence} is a strict order $>$ on the function symbols of the signature. In practice it is total.
+\end{definition}
+
+Both \ac{KBO} and \ac{LPO} are built on a precedence. Choosing it is a heuristic decision with large effects on the search, because it fixes which side of each equation is ``big'' and therefore which direction rewriting goes.
+
+\begin{invampire}[Precedence]
+\opt{symbol_precedence} (\sopt{sp}) chooses how the precedence is generated. The default is \texttt{frequency}: rare symbols are large. Other values include \texttt{arity}, \texttt{reverse\_arity}, \texttt{occurrence}, \texttt{unary\_first}, \texttt{const\_max}, \texttt{const\_min} and \texttt{scramble}. \opt{introduced_symbol_precedence} places Skolem functions and naming predicates at the top (default) or bottom. \opt{literal_comparison_mode} (\sopt{lcm}) controls the order of predicate symbols, with equality first by default.
+\end{invampire}
+
+\section{The Knuth-Bendix ordering}\label{sec:lb-kbo}
+
+\begin{definition}[Weights]
+A \ac{KBO} \kwdef{weight function} assigns a non-negative integer $w(f)$ to each function symbol and a positive weight $w_0$ to all variables. It is \kw{admissible} if every constant has weight at least $w_0$, and at most one unary symbol $f$ has $w(f)=0$, in which case $f$ is the greatest symbol in the precedence. The weight of a term is the sum over its symbol occurrences: $w(x) = w_0$ and $w(f(t_1,\dots,t_n)) = w(f) + \sum_i w(t_i)$.
+\end{definition}
+
+Write $|t|_x$ for the number of occurrences of variable $x$ in $t$.
+
+\begin{definition}[Knuth-Bendix ordering]
+$s \succ_{\mathrm{kbo}} t$ holds if $|s|_x \ge |t|_x$ for every variable $x$ (the \kwdef{variable condition}), and one of the following holds:
+\begin{enumerate}
+\item $w(s) > w(t)$; or
+\item $w(s) = w(t)$ and
+  \begin{enumerate}
+  \item $s = f^n(x)$ and $t = x$ for some $n \ge 1$, where $f$ is the unary symbol of weight $0$; or
+  \item $s = f(s_1,\dots,s_n)$, $t = g(t_1,\dots,t_m)$ and $f > g$ in the precedence; or
+  \item $s = f(s_1,\dots,s_n)$, $t = f(t_1,\dots,t_n)$, and for the first $i$ with $s_i \ne t_i$ the comparison gives $s_i \succ_{\mathrm{kbo}} t_i$.
+  \end{enumerate}
+\end{enumerate}
+\end{definition}
+
+The variable condition is what makes \ac{KBO} stable under substitution: without it, $f(x) \succ g(y,y)$ could become false after instantiating $y$ with a large term.
+
+\begin{example}[KBO on the group axioms]
+Take all weights $1$ (so $w_0 = 1$) and precedence $i > \cdot > e$.
+\begin{itemize}
+\item $e \cdot x$ against $x$: weight $3 > 1$, variable condition holds. So $e \cdot x \succ x$.
+\item $i(x)\cdot x$ against $e$: weight $4 > 1$; $e$ has no variables. So $i(x)\cdot x \succ e$.
+\item $(x\cdot y)\cdot z$ against $x \cdot (y \cdot z)$: both weigh $5$, each variable occurs once on each side. Same head $\cdot$, so compare arguments left to right: $x \cdot y$ against $x$ gives weight $3 > 1$. So associativity is oriented left to right.
+\item $x \cdot y$ against $y \cdot x$: equal weight and head; first arguments $x$ and $y$ are incomparable. Commutativity is unorientable.
+\item $i(x \cdot y)$ against $i(y) \cdot i(x)$: weights $4$ and $5$, so $i(y)\cdot i(x) \succ i(x \cdot y)$. \ac{KBO} with these weights orients the ``inverse of a product'' law right to left.
+\end{itemize}
+\end{example}
+
+\begin{invampire}[KBO]
+\ac{KBO} is the default: \opt{term_ordering} (\sopt{to}) is \texttt{auto\_kbo}, which means plain \ac{KBO} unless \ac{ALASCA} is active, where the arithmetic-aware value \texttt{qkbo} is used. Weights come from \opt{kbo_weight_scheme} (default \texttt{const}: every symbol has the same weight) or from \opt{function_weights}; \opt{kbo_max_zero} gives weight $0$ to the greatest symbol. Code: \file{Kernel/KBO.cpp}, with the shared interface in \file{Kernel/Ordering.hpp}.
+\end{invampire}
+
+\section{The lexicographic path ordering}\label{sec:lb-lpo}
+
+\begin{definition}[Lexicographic path ordering]
+$s \succ_{\mathrm{lpo}} t$ holds if $s = f(s_1,\dots,s_n)$ and one of the following holds:
+\begin{enumerate}
+\item $s_i \succeq_{\mathrm{lpo}} t$ for some $i$ (some argument of $s$ is $t$ or bigger than $t$); or
+\item $t = g(t_1,\dots,t_m)$, $f > g$ in the precedence, and $s \succ_{\mathrm{lpo}} t_j$ for all $j$; or
+\item $t = f(t_1,\dots,t_n)$, $(s_1,\dots,s_n)$ is lexicographically greater than $(t_1,\dots,t_n)$, and $s \succ_{\mathrm{lpo}} t_j$ for all $j$.
+\end{enumerate}
+A variable is smaller than every term that properly contains it, and is never greater than anything.
+\end{definition}
+
+\ac{LPO} ignores sizes: a single big symbol at the top dominates everything below. That makes it good for definitions where a defined function should disappear, even if its expansion is larger.
+
+\begin{example}[LPO on the inverse of a product]
+With precedence $i > \cdot$, compare $i(x\cdot y)$ with $i(y) \cdot i(x)$. Case 2 applies because $i > \cdot$, provided $i(x\cdot y)$ is bigger than both $i(y)$ and $i(x)$. For $i(y)$: same head $i$, compare arguments $x \cdot y \succ y$ by case 1, and $i(x\cdot y) \succ y$ by case 1 twice. The same works for $i(x)$. So $i(x \cdot y) \succ_{\mathrm{lpo}} i(y)\cdot i(x)$: \ac{LPO} orients the law left to right, the opposite of \ac{KBO} with unit weights. Completion of group theory needs this direction, which is why the textbook run uses \ac{LPO} or \ac{KBO} with $w(i) = 0$.
+\end{example}
+
+\begin{invampire}[LPO]
+Select with \optval{term_ordering}{lpo}. Code: \file{Kernel/LPO.cpp}. Vampire also compiles ordering checks that it repeats many times into \kw{term ordering diagrams} (\file{Kernel/TermOrderingDiagram.cpp}), used for example by ordered demodulation and \opt{forward_ground_joinability}.
+\end{invampire}
+
+\section{Orderings on literals and clauses}\label{sec:lb-multiset}
+
+\begin{definition}[Multiset extension]
+Given a strict order $\succ$, its \kwdef{multiset extension} $\succ_{\mathrm{mul}}$ is defined by: $M \succ_{\mathrm{mul}} N$ if $M \ne N$ and for every element $n$ that occurs more often in $N$ than in $M$, there is an element $m \succ n$ that occurs more often in $M$ than in $N$.
+\end{definition}
+
+In words: $N$ is obtained from $M$ by replacing some elements with any finite number of smaller ones. The extension of a well-founded order is well-founded (Dershowitz and Manna).
+
+\begin{definition}[Literal and clause ordering]
+Map each literal to a multiset of terms:
+\[
+s \simeq t \mapsto \{s, t\}, \qquad s \not\simeq t \mapsto \{s, s, t, t\}.
+\]
+A non-equality atom $A$ is treated as $A \simeq \top$, so $A \mapsto \{A, \top\}$ and $\neg A \mapsto \{A, A, \top, \top\}$, where $\top$ is a new minimal constant. Literals are compared by the multiset extension of the term ordering; clauses, as multisets of literals, by the multiset extension of the literal ordering.
+\end{definition}
+
+Consequences worth remembering:
+\begin{itemize}
+\item a literal's biggest term decides first: $f(a) \simeq b \succ a \simeq b$ when $f(a) \succ a$;
+\item with the same biggest term, the negative literal is bigger: $s \not\simeq t \succ s \simeq t$;
+\item a clause is bigger than every proper sub-multiset of itself.
+\end{itemize}
+
+\begin{definition}[Maximal literal]
+A literal $L$ is \kwdef{maximal} in clause $C$ if no literal of $C$ is greater than $L$, and \kwdef{strictly maximal} if, in addition, no other occurrence in $C$ is equal to $L$.
+\end{definition}
+
+\section{Orienting equations}\label{sec:lb-orienting}
+
+For an equation $s \simeq t$ with a given ordering, exactly one of four cases holds: $s \succ t$, $t \succ s$, $s = t$ (a tautology), or $s$ and $t$ are incomparable. An \kwdef{oriented} equation is used as a rewrite rule from its bigger side. An incomparable equation is used in both directions, but each instance is checked: $l\sigma$ is replaced by $r\sigma$ only when $l\sigma \not\preceq r\sigma$ for superposition, and only when $l\sigma \succ r\sigma$ for demodulation.
+
+\begin{invampire}[Orientation is cached]
+Vampire computes, for each equality literal, the comparison of its two sides (\cls{Ordering::getEqualityArgumentOrder}). Indexes use the result: an oriented equation is inserted as a rewriting candidate under its larger side only, an incomparable one under each side that contains all variables of the other (\cls{EqHelper::getDemodulationLHSIterator}). The equation $(x\cdot y)\cdot z \simeq x\cdot(y\cdot z)$ enters the demodulation index under $(x\cdot y)\cdot z$ only; commutativity enters under $x \cdot y$ once, since its reverse is a variant of itself.
+\end{invampire}

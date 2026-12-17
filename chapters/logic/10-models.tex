@@ -1,0 +1,133 @@
+\chapter{Satisfiability and models}\label{ch:models}
+\chaptertoc
+
+A prover does not only prove theorems. When a conjecture is false, the useful answer is a \emph{countermodel}; when a specification is consistent, the answer is a model. This chapter covers what kinds of models exist and how a prover finds them.
+
+\section{Herbrand models}\label{sec:lb-herbrand}
+
+\begin{definition}[Herbrand universe, base and model]
+The \kwdef{Herbrand universe} of a clause set $S$ is the set of ground terms built from its function symbols (with one constant added if there is none). The \kwdef{Herbrand base} is the set of ground atoms over that universe. A \kwdef{Herbrand interpretation} has the Herbrand universe as domain, interprets each term as itself, and is given by the set of ground atoms it makes true.
+\end{definition}
+
+\begin{theorem}[Herbrand models suffice]
+A set of clauses without equality is satisfiable if and only if it has a Herbrand model. With equality, the same holds for quotients of the Herbrand universe by a congruence: these are exactly the candidate models of \cref{sec:lb-candidate-model}.
+\end{theorem}
+
+The theorem is why a prover can reason syntactically: every question about all structures reduces to a question about ground terms. It is stated in \cref{ch:metatheory} together with its consequence, the semi-decidability of unsatisfiability.
+
+\section{Finite models}\label{sec:lb-finite-models}
+
+\begin{definition}[Finite model property]
+A class of formulas has the \kwdef{finite model property} if every satisfiable formula in the class has a finite model.
+\end{definition}
+
+If a class has the finite model property and its unsatisfiability is semi-decidable (always true in first-order logic), the class is decidable: run a prover and a model enumerator in parallel. But first-order logic as a whole lacks the property.
+
+\begin{example}[A formula with only infinite models]
+\[
+\forall x\,\forall y\,(f(x) \simeq f(y) \to x \simeq y) \ \land\ \forall x\, f(x) \not\simeq c.
+\]
+$f$ is injective and $c$ is not in its range. On a finite domain an injective function is surjective, so $c$ would be in the range. The formula is satisfiable (the natural numbers, $f$ the successor, $c = 0$) but only in infinite domains. A finite model finder searches forever; a saturation prover may saturate or run forever.
+\end{example}
+
+\begin{theorem}[Trakhtenbrot, 1950]
+It is undecidable whether a first-order formula has a finite model. The finitely satisfiable formulas are recursively enumerable (enumerate finite structures and check), so their complement is not. Satisfiability in general is not recursively enumerable either: its complement, unsatisfiability, is, and both together would make validity decidable, contradicting Church and Turing. So no procedure confirms every satisfiable formula.
+\end{theorem}
+
+\section{Decidable classes}\label{sec:lb-decidable}
+
+Several syntactic classes are decidable, some because they have the finite model property and some because a resolution or superposition strategy terminates on them.
+
+\begin{center}
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+Class & Why decidable \\
+\midrule
+Propositional logic & finitely many interpretations (\cref{ch:prop}) \\
+\ac{EPR} (Bernays-Sch\"onfinkel) & prenex $\exists^*\forall^*$, no function symbols: after Skolemization only constants, so a model of size at most the number of constants exists; grounding gives a finite propositional problem \\
+Monadic first-order logic & only unary predicates, no functions: finite model property (L\"owenheim) \\
+Two-variable fragment & formulas with two variable names: finite model property (Mortimer; Gr\"adel, Kolaitis and Vardi) \\
+Guarded fragment & quantifiers guarded by atoms: decided by ordered resolution with suitable orderings \\
+Ground equational problems & congruence closure \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{keypoint}[Saturation as a decision procedure]
+For some classes, a resolution or superposition prover with a suitable ordering and selection always terminates: either with $\square$ or with a finite saturated set. On such classes the prover is a decision procedure, and a saturated set is a proof of satisfiability. Outside them, saturation may run forever even on satisfiable problems.
+\end{keypoint}
+
+\section{Saturation as a satisfiability proof}\label{sec:lb-saturation-sat}
+
+When a complete strategy saturates without $\square$, the final set is satisfiable by the completeness theorem, and the candidate model is a model. Vampire then reports \szs{Satisfiable}, or \szs{CounterSatisfiable} if there was a conjecture, and prints the saturated set.
+
+\begin{example}[A countermodel from saturation]
+Axiom $\forall x\,(p(x) \to q(x))$, conjecture $\forall x\,(q(x) \to p(x))$. Vampire answers immediately:
+\begin{lstlisting}
+% SZS status CounterSatisfiable for csa
+% SZS output start Saturation.
+% SZS output end Saturation.
+% SZS output start Definitions and Model Updates.
+for all inputs,
+    define p(X0) := $false
+for all inputs,
+    define q(X0) := $true
+\end{lstlisting}
+Preprocessing eliminated both predicates (\cref{ch:preprocessing}), so the saturated set is empty, and Vampire prints how to rebuild a model of the original problem: $p$ false everywhere, $q$ true everywhere. In that model the axiom holds and the conjecture fails at any element where $q$ is true.
+\end{example}
+
+\section{MACE-style finite model finding}\label{sec:lb-mace}
+
+\begin{definition}[MACE-style model finding]
+\ac{MACE}-style model finding (McCune; Claessen and S\"orensson's Paradox, 2003) looks for a model of a fixed domain size $n$ by translating the clause set into a propositional problem and calling a \ac{SAT} solver. If the solver says unsatisfiable, it tries $n+1$.
+\end{definition}
+
+\subsection{The encoding}\label{sec:lb-mace-encoding}
+\begin{enumerate}
+\item \kw{Flattening}: rewrite each clause so that every literal is shallow, of the form $f(x_1,\dots,x_k) \simeq y$, $p(x_1,\dots,x_k)$, or $x \simeq y$. Nested terms are pulled out with fresh variables: $p(f(x))$ becomes $f(x) \not\simeq y \lor p(y)$.
+\item \kw{Grounding}: replace variables by all domain elements $1,\dots,n$ in every combination.
+\item \kw{Propositional variables}: one for each $f(d_1,\dots,d_k) \simeq e$ and one for each $p(d_1,\dots,d_k)$, with domain elements $d_i, e$. Ground equations $d \simeq e$ between elements are true exactly when $d = e$.
+\item \kw{Functionality}: for each argument tuple, at most one value: $\neg(f(\bar d) \simeq e_1) \lor \neg(f(\bar d) \simeq e_2)$ for $e_1 \ne e_2$.
+\item \kw{Totality}: at least one value: $f(\bar d) \simeq 1 \lor \dots \lor f(\bar d) \simeq n$.
+\end{enumerate}
+A satisfying assignment is a function table and predicate table on $\{1,\dots,n\}$, which is a model.
+
+\subsection{Symmetry breaking}\label{sec:lb-symmetry}
+Any permutation of domain elements turns a model into another model, so the \ac{SAT} solver may waste time on $n!$ copies of every failed attempt. \kwdef{Symmetry breaking} adds clauses that fix an order: the first constant is element 1, the second is 1 or 2, and so on; Paradox and Vampire extend this to ``principal terms''.
+
+\subsection{Sorts and size bounds}\label{sec:lb-fmb-sorts}
+Flattening makes the number of variables per clause, not term depth, the cost driver: a clause with $k$ variables yields $n^k$ ground instances. \kw{Sort inference} splits the domain into sorts that never meet in an equation, so each sort can have its own size; small sorts keep the grounding small. If the problem implies an upper bound on a sort's size (for example, \ac{EPR} sorts are bounded by their constants), exhausting all sizes up to the bound proves unsatisfiability.
+
+\begin{keypoint}
+``No model of size $n$'' says nothing about size $n+1$ or about infinite models. Only with a proven size bound can a finite model finder answer \szs{Unsatisfiable}.
+\end{keypoint}
+
+\begin{example}[Vampire's finite model builder]
+Axioms $\forall x\, f(f(x)) \simeq x$, $\forall x\, f(x) \not\simeq x$, $p(a) \land \neg p(f(a))$. With \optval{saturation_algorithm}{fmb}, Vampire tries size 1, then size 2, and prints:
+\begin{lstlisting}
+% TRYING [1]
+% TRYING [2]
+% Finite Model Found!
+% SZS status Satisfiable for sat
+tff(a_definition,axiom,a = 'fmb_$i_1').
+tff(function_f,axiom,
+           f('fmb_$i_1') = 'fmb_$i_2'
+         & f('fmb_$i_2') = 'fmb_$i_1').
+tff(predicate_p,axiom,
+           p('fmb_$i_1')
+         & ~p('fmb_$i_2')).
+\end{lstlisting}
+\end{example}
+
+\begin{invampire}[FMB]
+\file{FMB/FiniteModelBuilder.cpp} with \file{FMB/ClauseFlattening.cpp}, \file{FMB/SortInference.cpp}, \file{FMB/Monotonicity.cpp}. Reger, Suda and Voronkov, ``Finding finite models in multi-sorted first-order logic'' (2016), describes the multi-sorted version. Options: \opt{fmb_start_size}, \opt{fmb_symmetry_ratio}, \opt{fmb_adjust_sorts}, \opt{fmb_detect_sort_bounds}, \opt{fmb_enumeration_strategy} (only \texttt{smt} and \texttt{contour} are complete enough to return unsatisfiable, per its description). \Cref{ch:fmb} has the details.
+\end{invampire}
+
+\section{Countermodels}\label{sec:lb-countermodels}
+
+\begin{definition}[Countermodel]
+A \kwdef{countermodel} to a conjecture $C$ under axioms $A$ is a structure that satisfies $A$ and falsifies $C$, that is, a model of $A \land \neg C$.
+\end{definition}
+
+A countermodel is the strongest possible answer to a false conjecture: it can be checked independently, by evaluating the formulas on the finite tables. In practice countermodels catch wrong conjectures and missing axioms in verification conditions and formalisations. Vampire reports \szs{CounterSatisfiable} and prints the model (finite model building) or the saturated set (saturation).

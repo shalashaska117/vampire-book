@@ -1,0 +1,89 @@
+\DefAcr{AC}{AC}{Associativity and Commutativity}{The two axioms $(x \cdot y) \cdot z = x \cdot (y \cdot z)$ and $x \cdot y = y \cdot x$; they cannot both be oriented by a simplification ordering.}
+\DefAcr{ADT}{ADT}{Algebraic DataType}{A type whose values are finite trees built from constructors, such as lists or natural numbers.}
+\DefAcr{ALASCA}{ALASCA}{Abstracting Linear Arithmetic Superposition Calculus}{A superposition-based calculus for first-order reasoning with linear arithmetic, implemented in Vampire.}
+\DefAcr{ASan}{ASan}{AddressSanitizer}{A compiler instrumentation that detects out-of-bounds and use-after-free memory accesses at run time.}
+\DefAcr{ATP}{ATP}{Automated Theorem Proving}{The field, and by extension a program (an automated theorem prover) that searches for proofs without human guidance.}
+\DefAcr{AUFLIA}{AUFLIA}{Arrays, Uninterpreted Functions and Linear Integer Arithmetic}{An SMT-LIB logic with quantifiers.}
+\DefAcr{AVATAR}{AVATAR}{Advanced Vampire Architecture for Theories And Resolution}{Vampire's splitting architecture: a SAT solver chooses which clause components are asserted, the superposition engine reasons under that choice.}
+\DefAcr{BCE}{BCE}{Blocked Clause Elimination}{A preprocessing step that removes clauses that are blocked on some literal; removing them preserves satisfiability.}
+\DefAcr{BCP}{BCP}{Boolean Constraint Propagation}{Another name for unit propagation in SAT solvers.}
+\DefAcr{BSD}{BSD}{Berkeley Software Distribution}{Here the name of a family of permissive open-source licences; Vampire uses a modified 3-clause BSD licence.}
+\DefAcr{BV}{BV}{Bit-Vectors}{SMT-LIB logic component: fixed-width machine integers.}
+\DefAcr{CADE}{CADE}{Conference on Automated Deduction}{The main conference of the automated reasoning community.}
+\DefAcr{CASC}{CASC}{CADE ATP System Competition}{The yearly competition of automated theorem provers held at CADE or IJCAR.}
+\DefAcr{CAV}{CAV}{International Conference on Computer Aided Verification}{}
+\DefAcr{CDCL}{CDCL}{Conflict-Driven Clause Learning}{The modern SAT algorithm: DPLL plus learning clauses from conflicts and non-chronological backjumping.}
+\DefAcr{CI}{CI}{Continuous Integration}{Automatic builds and tests that run on every pull request.}
+\DefAcr{CNF}{CNF}{Conjunctive Normal Form}{A conjunction of clauses; in TPTP also the name of the clause language.}
+\DefAcr{coNP}{coNP}{complement of NP}{The class of problems whose no-answers have polynomial-time checkable certificates; propositional validity is coNP-complete.}
+\DefAcr{CPP}{CPP}{Conference on Certified Programs and Proofs}{}
+\DefAcr{DNF}{DNF}{Disjunctive Normal Form}{A disjunction of conjunctions of literals.}
+\DefAcr{DPLL}{DPLL}{Davis--Putnam--Logemann--Loveland procedure}{The backtracking search procedure for SAT with unit propagation.}
+\DefAcr{DRAT}{DRAT}{Deletion Resolution Asymmetric Tautology}{The standard proof format in which SAT solvers certify an unsatisfiability answer.}
+\DefAcr{DT}{DT}{DataTypes}{SMT-LIB logic component: algebraic datatypes declared with declare-datatypes.}
+\DefAcr{ENNF}{ENNF}{Extended Negation Normal Form}{Negation normal form that also keeps equivalence and exclusive or; Vampire computes it before naming.}
+\DefAcr{EPR}{EPR}{Effectively Propositional Reasoning}{The Bernays--Sch\"onfinkel fragment: clauses without function symbols other than constants; decidable.}
+\DefAcr{FEQ}{FEQ}{First-order theorems with EQuality}{A CASC category: FOF theorems whose problems use equality.}
+\DefAcr{FMB}{FMB}{Finite Model Building}{Vampire's method for finding finite models by encoding the problem for a SAT solver at fixed domain sizes.}
+\DefAcr{FNV}{FNV}{Fowler--Noll--Vo hash}{The FNV-1a variant combines each byte with the running hash by exclusive or, then multiplies by a prime.}
+\DefAcr{FOF}{FOF}{First-Order Form}{The TPTP language for untyped first-order formulas.}
+\DefAcr{FOL}{FOL}{First-Order Logic}{Logic with variables ranging over individuals, function and predicate symbols, and quantifiers over individuals.}
+\DefAcr{FOOL}{FOOL}{first-order logic with a first-class Boolean sort}{An extension of many-sorted first-order logic where formulas can appear as Boolean terms, with if-then-else and let-in (Kotelnikov, Kov\'acs, Reger, Voronkov).}
+\DefAcr{GCAI}{GCAI}{Global Conference on Artificial Intelligence}{}
+\DefAcr{GDV}{GDV}{the TPTP derivation verifier}{Geoff Sutcliffe's tool that checks each inference step of a TSTP derivation with trusted provers.}
+\DefAcr{GMP}{GMP}{GNU Multiple Precision Arithmetic Library}{Library for arbitrary-precision integers and rationals; Vampire bundles its small mini-gmp part.}
+\DefAcr{HOL}{HOL}{Higher-Order Logic}{Logic where variables may range over functions and predicates, with lambda abstraction.}
+\DefAcr{ID}{ID}{IDentifier}{}
+\DefAcr{IJCAI}{IJCAI}{International Joint Conference on Artificial Intelligence}{}
+\DefAcr{IJCAR}{IJCAR}{International Joint Conference on Automated Reasoning}{The joint conference that replaces CADE in some years.}
+\DefAcr{JAR}{JAR}{Journal of Automated Reasoning}{}
+\DefAcr{KBO}{KBO}{Knuth--Bendix Ordering}{A simplification ordering on terms that compares weights first and symbol precedence second.}
+\DefAcr{LIA}{LIA}{Linear Integer Arithmetic}{SMT-LIB logic component: integers with addition and multiplication by constants.}
+\DefAcr{LIRA}{LIRA}{Linear Integer-Real Arithmetic}{Linear arithmetic over both integers and reals in the same problem.}
+\DefAcr{LPAR}{LPAR}{International Conference on Logic for Programming, Artificial Intelligence and Reasoning}{}
+\DefAcr{LPO}{LPO}{Lexicographic Path Ordering}{A simplification ordering on terms defined recursively from a symbol precedence.}
+\DefAcr{LRA}{LRA}{Linear Real Arithmetic}{SMT-LIB logic component: reals with addition and multiplication by constants.}
+\DefAcr{LRS}{LRS}{Limited Resource Strategy}{A saturation strategy that discards clauses that cannot be processed before the time limit.}
+\DefAcr{LTB}{LTB}{Large Theory Batch}{A former CASC division: many problems over very large shared axiom sets, solved in batch.}
+\DefAcr{MACE}{MACE}{Models And CounterExamples}{William McCune's finite model finder; ``MACE-style'' names the method of grounding a problem over a fixed finite domain and calling a SAT solver.}
+\DefAcr{MGU}{MGU}{Most General Unifier}{The unifier of two terms from which every other unifier can be obtained by further instantiation.}
+\DefAcr{NIA}{NIA}{Nonlinear Integer Arithmetic}{SMT-LIB logic component: integers with multiplication of variables.}
+\DefAcr{NNF}{NNF}{Negation Normal Form}{A formula where negation is applied only to atoms and the only connectives left are conjunction and disjunction.}
+\DefAcr{NP}{NP}{Nondeterministic Polynomial time}{The class of decision problems whose yes-answers can be checked in polynomial time, given a certificate.}
+\DefAcr{NRA}{NRA}{Nonlinear Real Arithmetic}{SMT-LIB logic component: reals with multiplication of variables.}
+\DefAcr{OEIS}{OEIS}{On-Line Encyclopedia of Integer Sequences}{Database of integer sequences; the intind\_oeis schedule targets induction problems derived from it.}
+\DefAcr{QA}{QA}{Question Answering}{Extracting witnesses for an existential conjecture from its proof; Vampire's option \texttt{-{}-question\_answering}.}
+\DefAcr{QF}{QF}{Quantifier-Free}{Prefix of SMT-LIB logic names whose formulas contain no quantifiers.}
+\DefAcr{QKBO}{QKBO}{Knuth--Bendix ordering variant for linear arithmetic}{The term ordering that the ALASCA paper (TACAS 2023) defines for real arithmetic; Vampire's term\_ordering value qkbo.}
+\DefAcr{SAT}{SAT}{Boolean satisfiability}{The problem of deciding whether a propositional formula has a satisfying truth assignment; also used for a program that solves it.}
+\DefAcr{SATconf}{SAT}{International Conference on Theory and Applications of Satisfiability Testing}{The conference; not to be confused with the problem SAT.}
+\DefAcr{SFINAE}{SFINAE}{Substitution Failure Is Not An Error}{The C++ template rule that silently discards an overload whose template arguments fail to substitute; the old DefaultHash dispatch was built on it.}
+\DefAcr{SInE}{SInE}{SUMO Inference Engine (the axiom selection heuristic)}{Selects axioms related to the goal through shared symbols; used for large theories.}
+\DefAcr{SMT}{SMT}{Satisfiability Modulo Theories}{Satisfiability of formulas whose symbols are interpreted in background theories such as arithmetic or arrays.}
+\DefAcr{SMTCOMP}{SMT-COMP}{Satisfiability Modulo Theories Competition}{The yearly competition of SMT solvers; Vampire has a dedicated smtcomp mode and schedule.}
+\DefAcr{SMTLIB}{SMT-LIB}{Satisfiability Modulo Theories Library}{The standard input language and benchmark library of SMT solvers; Vampire reads its version 2 syntax.}
+\DefAcr{STL}{STL}{Standard Template Library}{The C++ standard containers and algorithms (std::vector, std::unordered_map, ...).}
+\DefAcr{SZS}{SZS}{Sutcliffe-Zimmer-Schulz result ontology}{Named after its authors Geoff Sutcliffe, J\"urgen Zimmer and Stephan Schulz. The standard vocabulary of result statuses (Theorem, CounterSatisfiable, Timeout, ...) and output kinds used by ATP systems.}
+\DefAcr{TACAS}{TACAS}{International Conference on Tools and Algorithms for the Construction and Analysis of Systems}{}
+\DefAcr{TCF}{TCF}{Typed Clause Form}{The TPTP language for typed first-order clauses (tcf), printed by Vampire's tclausify mode.}
+\DefAcr{TF1}{TF1}{Typed First-order form, rank-1 polymorphic}{The TPTP extension of TFF with type variables and polymorphic symbols.}
+\DefAcr{TFF}{TFF}{Typed First-order Form}{The TPTP language for typed (many-sorted) first-order formulas, with arithmetic.}
+\DefAcr{THone}{TH1}{Typed Higher-order Form with rank-1 polymorphism}{The polymorphic extension of the TPTP THF language.}
+\DefAcr{THF}{THF}{Typed Higher-order Form}{The TPTP language for typed higher-order formulas.}
+\DefAcr{TIP}{TIP}{Tons of Inductive Problems}{A benchmark library of problems that need induction; the struct\_induction\_tip schedule targets it.}
+\DefAcr{TOD}{TOD}{Term Ordering Diagram}{A data structure that precompiles the ordering checks needed for a rewrite rule, so forward demodulation can test them quickly at run time.}
+\DefAcr{TPTP}{TPTP}{Thousands of Problems for Theorem Provers}{The standard problem library for ATP systems, and the family of input languages it defines.}
+\DefAcr{TRS}{TRS}{Term Rewriting System}{A set of oriented equations $l \to r$ used to replace instances of $l$ by instances of $r$.}
+\DefAcr{TSTP}{TSTP}{Thousands of Solutions from Theorem Provers}{The companion library of solutions to TPTP problems, and the TPTP-based format for proofs and models.}
+\DefAcr{TXF}{TXF}{Typed eXtended First-order Form}{The TPTP language that adds FOOL constructs (formulas as terms, if-then-else, let) to TFF.}
+\DefAcr{UB}{UB}{Undefined Behaviour}{A C++ program state the language standard gives no meaning to; the compiler may assume it never happens.}
+\DefAcr{UBSan}{UBSan}{UndefinedBehaviorSanitizer}{A compiler instrumentation that detects undefined behaviour such as signed overflow at run time.}
+\DefAcr{UEQ}{UEQ}{Unit EQuality}{Problems whose clauses are all unit equalities or disequalities; also a CASC division.}
+\DefAcr{UF}{UF}{Uninterpreted Functions}{SMT-LIB logic component: function and predicate symbols with no fixed meaning.}
+\DefAcr{UFLIA}{UFLIA}{Uninterpreted Functions and Linear Integer Arithmetic}{An SMT-LIB logic with quantifiers.}
+\DefAcr{UIP}{UIP}{Unique Implication Point}{A node of the CDCL implication graph through which every path from the current decision to the conflict passes.}
+\DefAcr{URR}{URR}{Unit-Resulting Resolution}{A resolution rule that resolves a clause with n literals against n-1 unit clauses at once and produces a unit clause.}
+\DefAcr{UWA}{UWA}{Unification With Abstraction}{Unification that, instead of failing on interpreted terms, returns constraints to be solved by theory reasoning.}
+\DefAcr{VIRAS}{VIRAS}{Virtual Integer-Real Arithmetic Substitution}{A conflict-driven quantifier elimination method for integer-real arithmetic used inside ALASCA (option name virtual\_integer\_real\_arithmetic\_substitution).}
+\DefAcr{VSIDS}{VSIDS}{Variable State Independent Decaying Sum}{The CDCL branching heuristic that prefers variables that took part in recent conflicts.}
+\DefAcr{WSL}{WSL}{Windows Subsystem for Linux}{Runs Linux binaries on Windows; it gives no access to hardware performance counters, so Vampire's instruction limits are not enforced there.}

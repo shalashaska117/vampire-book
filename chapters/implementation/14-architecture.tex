@@ -1,0 +1,154 @@
+\chapter{Source code architecture}\label{ch:architecture}
+\chaptertoc
+
+\section{The directory map}\label{sec:sa-dirs}
+\begin{longtable}{@{}p{0.25\textwidth}p{0.7\textwidth}@{}}
+\toprule
+\textbf{Directory} & \textbf{Role} \\
+\midrule\endhead
+\file{vampire.cpp} & \code{main()}, mode dispatch, the small modes (clausify, output, profile, model\_check). \\
+\code{Lib/} & Containers, hashing, allocator, environment (\code{env}), timer, exceptions, iterators, process support (\code{Lib/Sys}). \\
+\code{Debug/} & Assertions, tracing, time profiling. \\
+\code{Kernel/} & Terms, literals, sorts, formulas, clauses, units, signature, inferences, substitutions, orderings (\ac{KBO}, \ac{LPO}), literal selection, problem, main-loop interface, \ac{ALASCA} and higher-order kernels. \\
+\code{Shell/} & Options, command line, preprocessing and both clausifiers, problem properties, theory axioms, statistics, printers, result output (\file{Shell/UIHelper.cpp}). \\
+\code{Parse/} & \ac{TPTP} and \ac{SMTLIB} parsers (the \ac{SMTLIB} lexer and Lisp parser are in \code{Shell/}). \\
+\code{Indexing/} & Term sharing, substitution trees, code trees, the index manager (\cref{ch:indexing}). \\
+\code{Saturation/} & Saturation algorithms (Discount, Otter, \ac{LRS}), clause containers, the \ac{AVATAR} splitter, proving helper. \\
+\code{Inferences/} & Generating and simplifying inference rules, induction, theory and higher-order rules (\cref{ch:inferences}). \\
+\code{SAT/}, \code{SATSubsumption/} & \ac{SAT} interfaces (MiniSat, CaDiCaL, Z3), \ac{SAT} clauses and proofs, \ac{SAT}-based subsumption. \\
+\code{DP/} & Decision procedures: congruence closure for \ac{AVATAR}. \\
+\code{FMB/} & Finite model building (\cref{ch:fmb}). \\
+\code{CASC/} & Portfolio mode and the schedules (\cref{ch:portfolio}). \\
+\code{Minisat/}, \code{cadical/}, \code{z3/} & Bundled solvers (\code{cadical} and \code{z3} are git submodules). \\
+\code{mini-gmp-6.3.0/}, \code{viras/} & Big-number arithmetic (\ac{GMP}) and the \ac{VIRAS} quantifier elimination (submodule). \\
+\code{Test/}, \code{UnitTests/} & The unit-test framework and about one hundred test files (\cref{sec:sa-build-test}). \\
+\code{checks/} & End-to-end checks: \file{checks/sanity}, \file{checks/headers} and their problem folders. \\
+\code{samplers/}, \code{scripts/}, \code{starexec/} & Strategy samplers, helper scripts, competition packaging. \\
+\file{Forwards.hpp} & Forward declarations of the common types and containers. \\
+\bottomrule
+\end{longtable}
+
+\begin{keypoint}
+The dependency direction is \code{Lib} $\leftarrow$ \code{Kernel} $\leftarrow$ \code{Indexing}, \code{Inferences}, \code{Saturation} $\leftarrow$ \code{Shell}, \code{CASC}, \file{vampire.cpp}. \code{Lib} cannot name kernel types, which is why the hash functor for terms lives next to \cls{TermList} and not in \file{Lib/Hash.hpp}.
+\end{keypoint}
+
+\section{From main to the answer}\label{sec:sa-main-flow}
+The whole run of \textcolor{cCode}{\texttt{vampire problem.p}} in default mode:
+\begin{enumerate}
+\item \code{main()} installs signal handlers and reads the command line into \code{env.options} (\cls{Shell::CommandLine}).
+\item Help options print and exit. The memory limit is set (\code{Lib::setMemoryLimit}).
+\item \cls{Timer::reinitialise} starts the timer thread, so parsing counts against the time limit.
+\item \cls{UIHelper::parseFile} parses the input into units (\cref{sec:sa-architecture-parse}); \code{UIHelper::getInputProblem} wraps them in a \cls{Problem}.
+\item \code{dispatchByMode} calls \code{vampireMode}, which calls \code{doProving}:
+  \begin{enumerate}
+  \item force and check option values (\code{setForcedOptionValues}, \code{checkGlobalOptionConstraints});
+  \item \code{preprocessProblem}: set the random seed, check problem-dependent option constraints, run \cls{Shell::Preprocess} (\cref{ch:preprocessing});
+  \item \cls{ProvingHelper::runVampireSaturation}: mark the end of preprocessing (\code{Unit::onPreprocessingEnd}), resolve the remaining \code{auto} options (term ordering, \ac{UWA}), create the main loop with \cls{MainLoop::createFromOptions} and run it.
+  \end{enumerate}
+\item The main loop ends by an exception or a result: \code{RefutationFoundException}, a time or activation limit, or \code{MainLoopFinishedException} (saturation). \cls{MainLoopResult} copies the termination reason and the refutation into \code{env.statistics}.
+\item \cls{UIHelper::outputResult} prints the \ac{SZS} status, the proof or model, and the statistics.
+\item \code{main()} returns 0 on refutation or satisfiability, non-zero otherwise. User errors, parse errors, Z3 exceptions and \code{std::bad_alloc} are caught in \code{main()}.
+\end{enumerate}
+
+\begin{center}
+\fbox{\begin{minipage}{0.86\textwidth}\centering\small
+command line $\to$ \code{env.options}\\[2pt]
+$\downarrow$\\
+\code{Parse::TPTP} / \code{Parse::SMTLIB2} $\to$ units, signature\\[2pt]
+$\downarrow$\\
+\cls{Problem} + \cls{Property}\\[2pt]
+$\downarrow$\\
+\cls{Preprocess}: formulas $\to$ clauses\\[2pt]
+$\downarrow$\\
+\cls{MainLoop}: \cls{SaturationAlgorithm} (Discount, Otter, \ac{LRS}) or \cls{FiniteModelBuilder}\\[2pt]
+$\downarrow$\\
+\cls{MainLoopResult} $\to$ \code{env.statistics} $\to$ \cls{UIHelper::outputResult}
+\end{minipage}}
+\end{center}
+
+In portfolio mode the parent parses once, computes the \cls{Property}, picks a schedule and forks workers; each worker runs \cls{ProvingHelper::runVampire}, which preprocesses its own copy of the problem with its strategy's options and saturates (\cref{ch:portfolio}).
+
+\section{Parsing}\label{sec:sa-architecture-parse}
+\begin{itemize}
+\item \file{Parse/TPTP.cpp} reads all \ac{TPTP} languages, resolves \code{include} directives (path prefix \opt{include}), negates conjectures immediately (\rul{conjecture negation}), and records question roles for \ac{QA}.
+\item \file{Parse/SMTLIB2.cpp} reads \ac{SMTLIB} scripts through \file{Shell/LispLexer.cpp} and \file{Shell/LispParser.cpp}: declarations, definitions, datatypes, \code{assert}, \code{let}, \code{match}.
+\item Both fill the global \cls{Signature} and produce a list of units with their \kw{goal affinity} (\cref{sec:sa-affinity}).
+\end{itemize}
+
+\section{The global environment}\label{sec:sa-env}
+\begin{definition}[env]
+\code{env} is the one global \cls{Lib::Environment} object (\file{Lib/Environment.cpp}). It owns \code{env.options}, \code{env.signature}, \code{env.sharing} (the term-sharing structure) and \code{env.statistics}, plus some heuristic state such as \ac{SInE} levels.
+\end{definition}
+Almost every component reads \code{env}. This makes the code short but ties lifetimes together: anything that runs during global cleanup (a detached thread, a signal handler, a destructor of a static object) can see freed parts of \code{env}. A timer thread that reads \code{env.options} after cleanup, or a cached property that is never released, are bugs of this kind.
+
+\section{Options}\label{sec:sa-options-class}
+\cls{Shell::Options} declares every option as a member of type \code{OptionValue<T>}, built in the constructor's initialiser list with designated initialisers:
+\begin{lstlisting}
+, _naming("naming",this,8,
+    {.short_name = "nm",
+     .description = "Introduce names for subformulas. ...",
+     .tag = OptionTag::PREPROCESSING})
+\end{lstlisting}
+\begin{itemize}
+\item The \kw{tag} groups the option in \optval{show_options}{on} (Global, Input, Preprocessing, Saturation, \ac{LRS}, Theories, Induction, Inferences, \ac{AVATAR}, \ac{SAT} Solving, Finite Model Building, Portfolio, Output, Development, Higher-order).
+\item \kw{Constraints} relate options: hard constraints raise a user error; soft ones (\code{onlyUsefulWith}, \code{addProblemConstraint}) print ``\% WARNING'' under the default \optval{bad_option}{soft}. A problem constraint never stops a run by itself.
+\item \kw{Auto values} are resolved late. \code{resolveAwayAutoValues0} runs at the start of preprocessing (it turns \textcolor{cCode}{\texttt{-qa auto}} into \code{plain} or \code{off}); \code{resolveAwayAutoValues} runs after preprocessing (it turns \textcolor{cCode}{\texttt{-to auto\_kbo}} into \ac{KBO} or an arithmetic variant, and \textcolor{cCode}{\texttt{-uwa auto}} into the right abstraction mode).
+\item \code{generateEncodedOptions} and \code{readFromEncodedOptions} implement the strategy strings of \cref{sec:sa-casc}.
+\end{itemize}
+
+\section{Statistics and termination}\label{sec:sa-statistics}
+\cls{Shell::Statistics} (\code{env.statistics}) holds every counter of the statistics output, the current \kw{execution phase} (parsing, preprocessing steps, saturation, finalization) and the final \cls{TerminationReason}:
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}p{0.4\textwidth}X@{}}
+\toprule
+\code{REFUTATION} & Empty clause with no split dependencies. \\
+\code{SATISFIABLE} & Saturated set with a complete strategy, or a model. \\
+\code{REFUTATION_NOT_FOUND} & Saturated, but the strategy was incomplete (\szs{GaveUp}). \\
+\code{INAPPROPRIATE} & The strategy cannot handle the problem. \\
+\code{TIME_LIMIT}, \code{INSTRUCTION_LIMIT}, \code{MEMORY_LIMIT}, \code{ACTIVATION_LIMIT} & A resource ran out. \\
+\code{UNKNOWN} & Anything else. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Completeness is decided by \code{Options::complete}: higher-order input, \ac{UWA}, arithmetic, arrays, non-finite datatypes, answer literals, distinct groups, set of support, forward literal rewriting, or an incomplete preprocessing step (\code{hadIncompleteTransformation}, reported by \ac{SInE} and by some equality proxy variants) all make a saturation inconclusive.
+
+\section{Problem and Property}\label{sec:sa-property}
+\begin{definition}[Problem]
+\cls{Kernel::Problem} owns the list of units being worked on, flags such as \code{mayHaveEquality} and \code{hadIncompleteTransformation}, the model-reconstruction records, and a lazily computed \cls{Property}.
+\end{definition}
+\begin{definition}[Property]
+\cls{Shell::Property} is a syntactic profile of the problem: counts of formulas, clauses, Horn and unit clauses, equality atoms, maximal arities, which theories occur (integers, rationals, reals, arrays, datatypes, strings), \ac{FOOL} and higher-order features, and a set of bit flags (\code{PR_HAS_...}) for recognisable axiom groups (groups, rings, lattices, combinators).
+\end{definition}
+\cls{Property} drives three things: which schedule the portfolio picks, which options make sense (problem constraints), and which preprocessing steps run. It is cached; every transformation that changes the units must call \code{invalidateProperty} (or one of its variants). Errors in this bookkeeping give wrong counts: a cached property that is updated incrementally must not count existing clauses again.
+
+\subsection{Problem categories}
+\cls{Property} also computes the \ac{CASC}-style category, which \optval{mode}{profile} prints first (``\textcolor{cCode}{\texttt{FEQ 0 4}}'' for \code{group.p}):
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+\code{FEQ}, \code{FNE} & Formulas (not clauses) in the input, with or without equality. \\
+\code{UEQ} & Clauses, all unit equalities (\ac{UEQ}). \\
+\code{PEQ} & Clauses, all pure equational but not all unit. \\
+\code{EPR} & Clauses, no function symbols of positive arity (\ac{EPR}). \\
+\code{HNE}, \code{NNE} & Clauses without equality, all Horn or not all Horn. \\
+\code{HEQ}, \code{NEQ} & Clauses with equality, all Horn or not all Horn. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{The main loop}\label{sec:sa-mainloop}
+\cls{Kernel::MainLoop} is the abstract interface of a proof search: \code{init()} then \code{runImpl()}, with results delivered by return value or exception. \cls{MainLoop::createFromOptions} chooses the implementation from \opt{saturation_algorithm}:
+\begin{itemize}
+\item \code{fmb}: \cls{FMB::FiniteModelBuilder}; rejects polymorphic and higher-order problems with a user error.
+\item \code{z3}: \cls{SAT::Z3MainLoop}; in the pinned source a hard-coded \textcolor{cCode}{\texttt{isComplete = false}} makes it always end in a user error, so it is effectively disabled.
+\item \code{lrs} (default), \code{discount}, \code{otter}: \cls{Saturation::SaturationAlgorithm::createFromOptions} (\cref{ch:saturation-impl}).
+\end{itemize}
+A clause is a refutation when it is empty and has no \ac{AVATAR} split dependencies (\code{MainLoop::isRefutation}).
+
+\section{Building and testing}\label{sec:sa-build-test}
+\begin{itemize}
+\item \file{CMakeLists.txt} builds all sources into one object library \code{common} and links \code{vampire} from it and \file{vampire.cpp}.
+\item In Debug builds every file \code{UnitTests/tX.cpp} becomes a CTest test \code{X}, run by the binary \code{vtest} (\textcolor{cCode}{\texttt{vtest run X}}). \code{vtest} is excluded from \textcolor{cCode}{\texttt{make all}}: build it with \textcolor{cCode}{\texttt{make vtest}}, then run \code{ctest}. Tests are written with the \code{TEST_FUN(name)} macro of \file{Test/UnitTesting.hpp}, often with the syntax sugar of \file{Test/SyntaxSugar.hpp} and the testers for generating and simplifying rules.
+\item \file{checks/sanity} runs a Release binary on small problems and checks the expected status; it deliberately uses no portfolio modes. \file{checks/headers} checks the copyright headers.
+\item \ac{CI} (\code{.github/workflows/CI.yml}): check headers, build Z3, build Debug with unit tests and run \code{ctest}, build Release and run \file{checks/sanity}.
+\end{itemize}

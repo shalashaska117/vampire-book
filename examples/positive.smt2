@@ -1,0 +1,8 @@
+(set-logic UFLIA)
+(declare-sort U 0)
+(declare-fun f (U) Int)
+(declare-fun a () U)
+(define-fun pos ((x Int)) Bool (> x 0))
+(assert (forall ((u U)) (pos (f u))))
+(assert (< (f a) 0))
+(check-sat)

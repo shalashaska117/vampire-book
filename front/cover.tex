@@ -1,0 +1,31 @@
+\hypersetup{pageanchor=false}
+\begin{titlepage}
+\pdfbookmark[0]{Vampire}{title}
+\color{linkblue}
+{\large\scshape Unofficial guide\hfill Pietro Pellegrino\par}
+\vspace*{18mm}
+{\fontsize{66}{72}\selectfont\bfseries Vampire\par}
+\vspace{4mm}
+{\huge How a first-order theorem prover works\par}
+\vspace{10mm}
+{\color{cRule}\rule{28mm}{1.6pt}}\par
+\vfill
+\begin{center}
+\begin{tikzpicture}[x=1cm,y=1cm,every node/.style={inner sep=5pt}]
+  \node at (-4,3.8) {\LARGE $p(a)$};
+  \node at (0,3.8) {\LARGE $\neg p(x)\lor q(x)$};
+  \node at (-2,1.9) {\LARGE $q(a)$};
+  \node at (2,1.9) {\LARGE $\neg q(a)$};
+  \node[text=cRule] at (0,0) {\Huge $\square$};
+  \draw[cRule,thick] (-4.9,2.85) -- (1.85,2.85) node[right] {\small $x\mapsto a$};
+  \draw[cRule,thick] (-2.85,.95) -- (2.85,.95);
+\end{tikzpicture}
+\end{center}
+\vfill
+{\color{linkblue!40}\hrule}
+\vspace{4mm}
+{\large Vampire \VampireVersion\hfill \VampireDate\par}
+\href{https://github.com/vprover/vampire/tree/\VampireCommit}{\texttt{vprover/vampire @ \VampireRevision}}
+\hfill\href{https://github.com/shalashaska117/vampire-book}{\texttt{github.com/shalashaska117/vampire-book}}
+\end{titlepage}
+\hypersetup{pageanchor=true}

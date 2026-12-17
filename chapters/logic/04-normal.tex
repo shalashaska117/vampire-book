@@ -1,0 +1,159 @@
+\chapter{Normal forms and clausification}\label{ch:normal}
+\chaptertoc
+
+Resolution and superposition work on clauses. \kwdef{Clausification} turns arbitrary first-order formulas into an \kw{equisatisfiable} set of clauses. Its quality matters: a bad clausification can make a problem many times harder.
+
+\section{The pipeline at a glance}\label{sec:la-pipeline}
+
+\begin{enumerate}
+\item Negate the conjecture and conjoin it with the axioms (\cref{sec:la-negate}).
+\item Rename bound variables apart (rectification, \cref{sec:la-capture}).
+\item Simplify $\top$ and $\bot$, flatten nested conjunctions and disjunctions.
+\item Name subformulas that would blow up (\cref{sec:la-naming}).
+\item Push negations to the atoms: negation normal form (\cref{sec:la-nnf}).
+\item Remove existential quantifiers: Skolemization (\cref{sec:la-skolem}).
+\item Drop universal quantifiers and distribute $\lor$ over $\land$: clausal form (\cref{sec:la-clausal-form}).
+\end{enumerate}
+Prenex form and miniscoping (\cref{sec:la-prenex,sec:la-miniscope}) are classical steps that real clausifiers mostly avoid or replace. \Cref{ch:preprocessing} gives Vampire's exact order.
+
+\section{Negation normal form}\label{sec:la-nnf}
+
+\begin{definition}[NNF]
+A formula is in \ac{NNF} if it contains no $\rightarrow$ and no $\leftrightarrow$, and $\neg$ is applied only to atoms.
+\end{definition}
+
+The rewrite rules, applied top-down:
+\[
+\begin{array}{r@{\;\Rightarrow\;}l@{\qquad}r@{\;\Rightarrow\;}l}
+F \rightarrow G & \neg F \lor G & \neg\neg F & F \\
+\neg(F \land G) & \neg F \lor \neg G & \neg(F \lor G) & \neg F \land \neg G \\
+\neg \forall x\, F & \exists x\, \neg F & \neg \exists x\, F & \forall x\, \neg F \\
+F \leftrightarrow G & (\neg F \lor G) \land (F \lor \neg G) & \neg(F \leftrightarrow G) & (F \lor G) \land (\neg F \lor \neg G)
+\end{array}
+\]
+The result is equivalent to the input. Expanding $\leftrightarrow$ duplicates both sides, so nested equivalences grow exponentially. That is one reason to name subformulas under $\leftrightarrow$ before expanding.
+
+\begin{invampire}[ENNF]
+Vampire first computes an \ac{ENNF}, which keeps $\leftrightarrow$ and $\oplus$ and pushes negations through them ($\neg(F \leftrightarrow G)$ becomes $F \oplus G$). Naming runs on this form, and only afterwards \code{NNF::nnf} expands the remaining equivalences. Both are in \file{Shell/NNF.cpp} (\code{NNF::ennf} and \code{NNF::nnf}).
+\end{invampire}
+
+\section{Prenex normal form}\label{sec:la-prenex}
+
+\begin{definition}[Prenex form]
+A formula is in \kwdef{prenex normal form} if it has the shape $Q_1 x_1 \dots Q_n x_n\, M$ with quantifiers $Q_i \in \{\forall, \exists\}$ and a quantifier-free \kw{matrix} $M$.
+\end{definition}
+
+Every formula has an equivalent prenex form: rectify, then pull quantifiers out (for example $(\forall x\, F) \lor G \equiv \forall x\, (F \lor G)$ when $x$ is not free in $G$). Textbooks Skolemize prenex formulas. Provers avoid it, because pulling an existential quantifier under extra universal quantifiers gives its Skolem function extra arguments.
+
+\begin{example}[Why prenexing hurts]
+$\forall x\, P(x) \lor \exists y\, Q(y)$. In prenex form $\forall x\, \exists y\, (P(x) \lor Q(y))$ the Skolem term is $f(x)$. Skolemizing the original directly gives the constant $c$: $\forall x\, P(x) \lor Q(c)$. Constants are cheaper: fewer distinct terms, more unifications succeed.
+\end{example}
+
+\section{Miniscoping}\label{sec:la-miniscope}
+
+\begin{definition}[Miniscoping]
+\kwdef{Miniscoping} moves quantifiers inward as far as possible: $\forall x\, (F \land G) \Rightarrow (\forall x\, F) \land (\forall x\, G)$, $\exists x\, (F \lor G) \Rightarrow (\exists x\, F) \lor (\exists x\, G)$, and $Qx\, (F \circ G) \Rightarrow (Qx\, F) \circ G$ when $x$ does not occur in $G$.
+\end{definition}
+
+It is the opposite of prenexing. Smaller quantifier scopes mean fewer Skolem arguments and clauses that split into independent parts.
+
+\begin{invampire}
+A separate miniscoping pass exists only as commented-out code in \file{Shell/Preprocess.cpp}. Vampire gets the main benefit inside Skolemization instead: a Skolem function takes as arguments only the universal variables that actually occur free in the existential subformula (\file{Shell/Skolem.cpp}, comment of 14/11/2015).
+\end{invampire}
+
+\section{Skolemization}\label{sec:la-skolem}
+
+\begin{definition}[Skolemization]
+Let $F$ be in \ac{NNF} and let $\exists y\, G$ be a subformula whose free variables are $x_1, \dots, x_n$ (all bound by universal quantifiers above it). \kwdef{Skolemization} replaces $\exists y\, G$ by $G[y \mapsto f(x_1,\dots,x_n)]$, where $f$ is a fresh function symbol, the \kwdef{Skolem function}. If $n = 0$, $f$ is a fresh \kwdef{Skolem constant}.
+\end{definition}
+
+\begin{theorem}[Skolemization preserves satisfiability]
+$F$ and its Skolemized form $F_{sk}$ are equisatisfiable. More precisely, $F_{sk} \models F$, and every model of $F$ can be expanded, by interpreting the fresh symbols, into a model of $F_{sk}$.
+\end{theorem}
+
+The expansion step picks, for each $x_1, \dots, x_n$, a witness $y$ (this uses the axiom of choice in general). Skolemization is not an equivalence: $\exists y\, P(y)$ does not entail $P(c)$ for a particular old constant $c$; it only guarantees that some interpretation of a \emph{fresh} $c$ works.
+
+\begin{keypoint}[Why NNF first]
+An existential quantifier is Skolemized only where it occurs positively. Under a negation $\exists$ behaves like $\forall$, and $\neg \exists y\, P(y)$ must not become $\neg P(c)$. Computing \ac{NNF} first puts every quantifier in positive position, so the rule above applies directly.
+\end{keypoint}
+
+\begin{example}[Nested Skolemization]
+$\forall x\, \exists y\, \forall z\, \exists w\, R(x, y, z, w)$. The first existential depends on $x$: $y \mapsto f(x)$. The second depends on $x$ and $z$: $w \mapsto g(x, z)$. Result: $\forall x\, \forall z\, R(x, f(x), z, g(x,z))$. If $w$ occurred in a subformula without $x$, inner Skolemization would give $g(z)$.
+\end{example}
+
+\begin{example}[The conjecture side]
+Conjecture $\forall x\, \exists y\, x < y$. Its negation is $\exists x\, \forall y\, \neg(x < y)$. Skolemizing gives the constant $c$: $\forall y\, \neg (c < y)$. A universal statement to prove becomes, after negation, a claim about one fresh constant. That is why goals with leading universal quantifiers produce Skolem constants in proofs.
+\end{example}
+
+\section{Clausal form}\label{sec:la-clausal-form}
+
+After \ac{NNF} and Skolemization only universal quantifiers remain, all positive. Drop them: free variables are read as universally quantified. Distribute $\lor$ over $\land$ to get a conjunction of clauses.
+
+\begin{definition}[Clause, first-order]
+A first-order \kw{clause} is a finite multiset of literals $L_1 \lor \dots \lor L_n$, read as the universal closure $\forall \bar x\, (L_1 \lor \dots \lor L_n)$. Different clauses share no variables: $\forall x\, (P(x) \land Q(x))$ becomes the two clauses $P(x)$ and $Q(x)$, and the $x$ of one is unrelated to the $x$ of the other.
+\end{definition}
+
+Clauses are treated as multisets in superposition theory (duplicates matter for the ordering arguments); implementations remove duplicate literals as a simplification.
+
+\section{Why naive distribution explodes}\label{sec:la-explosion}
+
+Distribution duplicates subformulas. A conjunction of $k$ clauses disjoined with a conjunction of $m$ clauses yields $k \cdot m$ clauses. Nested alternations of $\land$ and $\lor$ multiply further, as in the $2^n$ example of \cref{sec:la-cnf}. Equivalences make it worse: each $\leftrightarrow$ duplicates both of its sides with both polarities. Problems from verification and from translating other logics are full of such structure.
+
+\section{Naming: definitional clausification}\label{sec:la-naming}
+
+\begin{definition}[Naming a subformula]
+Let $G$ be a subformula with free variables $\bar x = x_1, \dots, x_k$. \kwdef{Naming} introduces a fresh predicate symbol $n/k$, replaces $G$ by the atom $n(\bar x)$, and adds a \kwdef{definition}:
+\begin{itemize}
+\item $\forall \bar x\, (n(\bar x) \rightarrow G)$ if $G$ occurs only positively;
+\item $\forall \bar x\, (G \rightarrow n(\bar x))$ if $G$ occurs only negatively;
+\item $\forall \bar x\, (n(\bar x) \leftrightarrow G)$ if it occurs with both polarities.
+\end{itemize}
+\end{definition}
+
+This is the Tseitin transformation (\cref{sec:la-tseitin}) lifted to first-order logic, with the polarity optimisation of Plaisted and Greenbaum. The result is equisatisfiable, and the number of clauses grows linearly instead of exponentially. The price is a new symbol per name; naming too eagerly produces many small definitions and can slow the search, so provers name only where duplication would otherwise happen.
+
+\begin{example}[Naming one disjunct]
+$\forall x\, (P(x) \lor (Q(x) \land R(x) \land S(x)))$ disjoined with more conjunctions would multiply. Name $G = Q(x) \land R(x) \land S(x)$ (positive) with $n(x)$: the formula becomes $\forall x\, (P(x) \lor n(x))$ plus $\forall x\, (n(x) \rightarrow Q(x) \land R(x) \land S(x))$, whose clauses are $\neg n(x) \lor Q(x)$, $\neg n(x) \lor R(x)$, $\neg n(x) \lor S(x)$.
+\end{example}
+
+\begin{invampire}[Naming and the two clausifiers]
+\file{Shell/Naming.cpp} implements naming. Its \code{introduceDefinition} builds $n(\bar x) \leftrightarrow G$ for subformulas under an equivalence and the clause-shaped $\neg n(\bar x) \lor G$ otherwise. The option \opt{naming} (\sopt{nm}, default 8) is a threshold: \file{Shell/Naming.cpp} estimates how many clauses each subformula would produce and names it when the estimate reaches the threshold (the option's help text puts it as how many times a subformula must be used before it is named); 0 turns naming off. The default clausifier is \file{Shell/CNF.cpp}. With \optval{newcnf}{on} (default \code{off}) \file{Shell/NewCNF.cpp} does naming, Skolemization and clausification in one pass and also handles \ac{FOOL} constructs such as if-then-else and let (\cref{ch:extensions,ch:preprocessing}).
+\end{invampire}
+
+\section{Negating the conjecture}\label{sec:la-negate}
+
+The input of a theorem proving problem is a set of axioms $A_1, \dots, A_n$ and a conjecture $G$. The clausifier receives $A_1, \dots, A_n, \neg G$. All transformations then preserve satisfiability, so a refutation of the clauses is a proof of $G$.
+
+\begin{keypoint}
+Skolem symbols from the negated conjecture are the ``arbitrary but fixed'' objects of an informal proof: proving $\forall x\, P(x)$ becomes refuting $\neg P(c)$ for a fresh $c$.
+\end{keypoint}
+
+\section{A complete clausification example}\label{sec:la-clausify-example}
+
+\begin{example}[From formulas to clauses]
+Axiom: $\forall x\, (\mathit{bird}(x) \land \neg \mathit{penguin}(x) \rightarrow \mathit{flies}(x))$. \\
+Axiom: $\forall x\, (\mathit{penguin}(x) \rightarrow \mathit{bird}(x))$. \\
+Conjecture: $\forall x\, (\mathit{bird}(x) \rightarrow \mathit{flies}(x) \lor \exists y\, \mathit{eats}(x, y))$.
+
+\textbf{Negate the conjecture:} $\neg \forall x\, (\mathit{bird}(x) \rightarrow \mathit{flies}(x) \lor \exists y\, \mathit{eats}(x,y))$.
+
+\textbf{NNF:} the first axiom becomes $\forall x\, (\neg \mathit{bird}(x) \lor \mathit{penguin}(x) \lor \mathit{flies}(x))$. The negated conjecture becomes $\exists x\, (\mathit{bird}(x) \land \neg \mathit{flies}(x) \land \forall y\, \neg \mathit{eats}(x,y))$.
+
+\textbf{Skolemize:} $x$ in the negated conjecture becomes a fresh constant $c$: $\mathit{bird}(c) \land \neg \mathit{flies}(c) \land \forall y\, \neg \mathit{eats}(c, y)$.
+
+\textbf{Clauses:}
+\[
+\begin{array}{ll}
+C_1: & \neg \mathit{bird}(x) \lor \mathit{penguin}(x) \lor \mathit{flies}(x) \\
+C_2: & \neg \mathit{penguin}(x) \lor \mathit{bird}(x) \\
+C_3: & \mathit{bird}(c) \\
+C_4: & \neg \mathit{flies}(c) \\
+C_5: & \neg \mathit{eats}(c, y)
+\end{array}
+\]
+These clauses are satisfiable (make $c$ a non-flying penguin), so the conjecture does not follow. A complete prover saturates them without deriving $\square$ and answers \szs{CounterSatisfiable}. Adding the axiom $\forall x\, \neg \mathit{penguin}(x)$ (clause $\neg \mathit{penguin}(x)$) makes the set unsatisfiable: $C_1, C_3$ give $\mathit{penguin}(c) \lor \mathit{flies}(c)$; with $C_4$, $\mathit{penguin}(c)$; with the new clause, $\square$.
+\end{example}
+
+\begin{invampire}[Seeing the clauses]
+\optval{mode}{clausify} prints the clauses Vampire produces for a problem, and \optval{show_preprocessing}{on} traces every preprocessing step. The pipeline itself is \cls{Preprocess::preprocess} in \file{Shell/Preprocess.cpp}: rectify, simplify true and false, flatten, \ac{ENNF}, naming, \ac{NNF}, Skolemize, clausify (\cref{ch:preprocessing}).
+\end{invampire}

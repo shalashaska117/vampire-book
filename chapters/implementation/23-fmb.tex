@@ -1,0 +1,93 @@
+\chapter{Finite model building}\label{ch:fmb}
+\chaptertoc
+\sloppy
+
+\section{The method}\label{sec:sb-fmb-method}
+
+\begin{definition}[MACE-style finite model building]
+\kwdef[finite model building]{Finite model building} in the style of \ac{MACE} searches for a model with domain $\{1,\dots,n\}$ by grounding the clauses over that domain and handing the result to a \ac{SAT} solver. If the \ac{SAT} problem is unsatisfiable, $n$ is increased. A satisfying assignment is a finite model.
+\end{definition}
+
+The method is complete for finding finite models: if a finite model of size $n$ exists, the search reaches $n$ and finds one. It cannot show that no model exists unless an upper bound on the domain size is known. Vampire's implementation is \cls{FMB::FiniteModelBuilder} (\file{FMB/FiniteModelBuilder.cpp}), selected with \optval{saturation_algorithm}{fmb}. It works with many sorts (Reger, Suda and Voronkov, ``Finding Finite Models in Multi-Sorted First-Order Logic'', the 2016 conference on Theory and Applications of Satisfiability Testing).
+
+\begin{keypoint}[When FMB refuses]
+The constructor marks the problem as inappropriate, and the run ends with ``Terminated due to inappropriate strategy'', if the problem has interpreted operations, a provably infinite datatype, an incomplete preprocessing step, or \ac{SInE} selection. Polymorphic and higher-order problems are rejected with a user error.
+\end{keypoint}
+
+\section{Step by step}\label{sec:sb-fmb-steps}
+
+\subsection{Preparation (\texttt{init})}
+\begin{enumerate}
+\item \textbf{Sort bounds} (optional, \opt{fmb_detect_sort_bounds}, \sopt{fmbdsb}): \cls{FunctionRelationshipInference} runs a short saturation to find relations between sort sizes, for example an injective function from sort $A$ to sort $B$ implies $|A| \leq |B|$.
+\item \textbf{Monotonic sorts} (\opt{fmb_adjust_sorts}, \sopt{fmbas}, default \code{group}): a sort is \kw{monotonic} if any model can be enlarged in it. \cls{Monotonicity} detects them; \code{group} collapses monotonic sorts into one, \code{predicate} and \code{function} add sort predicates or functions for the non-monotonic ones.
+\item \textbf{Flattening}: \cls{ClauseFlattening::flatten} turns every clause into a form where each function occurs only as $f(x_1,\dots,x_n) = y$ with variables as arguments, for example $p(f(a))$ becomes $a \neq x \lor f(x) \neq y \lor p(y)$. Definitions for repeated ground terms are introduced first (\file{FMB/DefinitionIntroduction.hpp}).
+\item \textbf{Splitting}: \cls{GeneralSplitting} breaks clauses with many variables into smaller ones joined by new predicates, because the number of ground instances grows as $n^{\text{variables}}$.
+\item \textbf{Sort inference}: \cls{SortInference} computes finer sub-sorts from how variables are used, so different positions can get different domain sizes.
+\item \textbf{Symmetry order}: the ground terms used for symmetry breaking are ordered by occurrence or usage (\opt{fmb_symmetry_symbol_order}).
+\end{enumerate}
+
+\subsection{The encoding for one size vector}
+For the current sizes the builder adds \ac{SAT} clauses (\code{runImpl} calls these in order):
+\begin{description}[style=nextline]
+\item[Ground clauses and instances] (\code{addGroundClauses}, \code{addNewInstances}). Every flattened clause is instantiated with all tuples of domain elements. The propositional variable for $f(d_1,\dots,d_n) = d$ or for $p(d_1,\dots,d_n)$ comes from \code{getSATLiteral}.
+\item[Functionality] (\code{addNewFunctionalDefs}). $f(\bar d) \neq y \lor f(\bar d) \neq z$ for $y < z$: a function has at most one value.
+\item[Totality] (\code{addNewTotalityDefs}). $f(\bar d) = 1 \lor \dots \lor f(\bar d) = n$: a function has at least one value.
+\item[Symmetry breaking] (\code{addNewSymmetryAxioms}). Domain elements are interchangeable, so the builder forces an order: the $i$-th ground term in the symmetry order may only take values up to $i$, and an element may be used only if the previous one is. This follows the symmetry reduction of the Paradox model finder (Claessen and S\"orensson); the option texts cite the paper ``Symmetry Avoidance in \ac{MACE}-Style Finite Model Finding''. \opt{fmb_symmetry_ratio} (\sopt{fmbsr}) scales how many terms take part.
+\end{description}
+The clauses are added to the \ac{SAT} solver incrementally, with marker literals as assumptions so the solver can say which size limits caused unsatisfiability. The solver is MiniSat, by default with its internal simplification (\opt{fmb_use_simplifying_solver}, \sopt{fmbuss}), or CaDiCaL if \opt{sat_solver} says so.
+
+\subsection{Choosing the next size}
+If the \ac{SAT} call fails, the failed assumptions tell which sorts were too small, and the builder picks the next size vector. \opt{fmb_enumeration_strategy} (\sopt{fmbes}) selects how:
+\begin{itemize}
+\item \code{sbeam} (default): learn a ``nogood'' constraint on the sizes from the failed assumptions and enumerate size vectors that avoid it.
+\item \code{contour}: grow one sort at a time, choosing by estimated instance count or by size (\opt{fmb_size_weight_ratio}).
+\item \code{smt}: let Z3 propose the next size vector.
+\end{itemize}
+Only \code{smt} and \code{contour} are complete enough to conclude that no finite model exists; \opt{fmb_keep_sbeam_generators} makes \code{sbeam} more complete at a cost.
+
+\section{Results}\label{sec:sb-fmb-results}
+
+\begin{example}[A model found]
+For $a\neq b$, $\forall x\, f(f(x))=x$, $\forall x\, f(x)\neq x$:
+\begin{lstlisting}
+% TRYING [1]
+% TRYING [2]
+% Finite Model Found!
+% SZS status Satisfiable for sat
+% SZS output start FiniteModel for sat
+tff('finite_domain_$i',axiom,
+      ! [X:$i] : ( X = 'fmb_$i_1' | X = 'fmb_$i_2' ) ).
+tff(a_definition,axiom,a = 'fmb_$i_1').
+tff(b_definition,axiom,b = 'fmb_$i_2').
+tff(function_f,axiom,
+           f('fmb_$i_1') = 'fmb_$i_2'
+         & f('fmb_$i_2') = 'fmb_$i_1' ).
+% SZS output end FiniteModel for sat
+\end{lstlisting}
+Size 1 fails because $a \neq b$; size 2 succeeds. \code{onModelFound} reconstructs the model for the original signature (undoing flattening, splitting and sort changes) and prints it in \ac{TPTP} finite-model format.
+\end{example}
+
+\begin{example}[Unsatisfiability from a size bound]
+Add the axioms $\forall x\,(x = a \lor x = b)$ and $f(a)=a \lor f(b)=b \lor f(a)=f(b)$ to $\forall x\, f(x) \neq x$. The builder prints ``Detected maximum model sizes of [2]'', tries sizes 1 and 2, and both fail. Since no larger model can exist, it reports \szs{Unsatisfiable} with a proof whose last step is \code{model_not_found}.
+\end{example}
+
+\section{FMB options}\label{sec:sb-fmb-options}
+
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}p{0.42\textwidth}X@{}}
+\toprule
+\textbf{Option (default)} & \textbf{Effect} \\
+\midrule
+\opt{fmb_start_size}, \sopt{fmbss} (1) & First size to try. \\
+\opt{fmb_enumeration_strategy}, \sopt{fmbes} (sbeam) & \code{sbeam}, \code{contour}, \code{smt}. \\
+\opt{fmb_adjust_sorts}, \sopt{fmbas} (group) & Monotonic sort handling. \\
+\opt{fmb_detect_sort_bounds}, \sopt{fmbdsb} (off) & Saturation-based bound detection; time limit \opt{fmb_detect_sort_bounds_time_limit}. \\
+\opt{fmb_symmetry_ratio}, \sopt{fmbsr} (1) & Multiplier for the number of symmetry-breaking terms. \\
+\opt{fmb_symmetry_symbol_order}, \sopt{fmbsso} (occurrence) & Order of symbols for symmetry breaking. \\
+\opt{fmb_size_weight_ratio}, \sopt{fmbswr} (1) & Size versus instance count when growing (contour). \\
+\opt{fmb_keep_sbeam_generators}, \sopt{fmbksg} (off) & More complete sbeam. \\
+\opt{fmb_use_simplifying_solver}, \sopt{fmbuss} (on) & Let MiniSat simplify. \\
+\opt{show_fmb_sort_info} (off) & Print inferred sorts. \\
+\bottomrule
+\end{tabularx}
+\end{center}

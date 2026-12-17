@@ -1,0 +1,73 @@
+\chapter{Portfolio mode, schedules and strategies}\label{ch:portfolio}
+\chaptertoc
+\sloppy
+
+\section{Why a portfolio}\label{sec:sb-why-portfolio}
+
+\begin{definition}[Strategy and schedule]
+A \kwdef{strategy} is a full assignment of options. A \kwdef{schedule} is a list of strategies, each with a time or instruction budget (a \kw{slice}). \kwdef[portfolio mode]{Portfolio mode} runs the strategies of a schedule, several at once on several cores, and stops at the first success.
+\end{definition}
+
+No single strategy is best: problems that one strategy solves in a second are out of reach for another. Vampire's competition results come mostly from carefully built schedules, not from one good default.
+
+\section{Modes that use a portfolio}\label{sec:sb-portfolio-modes}
+
+\file{vampire.cpp} dispatches on \opt{mode}:
+\begin{description}[style=nextline]
+\item[\texttt{vampire}] (default) One strategy, the one given by the options.
+\item[\texttt{portfolio}] Run the schedule named by \opt{schedule} (\sopt{sched}, default \code{casc}), or a file with \code{--schedule file --schedule_file f}.
+\item[\texttt{casc}] Portfolio with competition presets: schedule \code{casc}, or \code{casc_sat} when \optval{intent}{sat}; \ac{SZS} output; proofs in \ac{TPTP} format; unknown options in old strategies only produce warnings.
+\item[\texttt{smtcomp}] Portfolio for \ac{SMTCOMP}: schedule \code{smtcomp}, output \code{sat}/\code{unsat}/\code{unknown}, proofs off, normalisation on, all cores, no statistics.
+\end{description}
+Other modes do not search: \code{clausify} and \code{tclausify} print the clausal form, \code{preprocess} and \code{tpreprocess} the preprocessed problem, \code{output} and \code{profile} print the problem or its property profile, \code{model_check} checks a given model, \code{spider} prints output for strategy discovery runs.
+
+\section{How the portfolio runs}\label{sec:sb-portfolio-run}
+
+\cls{CASC::PortfolioMode} (\file{CASC/PortfolioMode.cpp}):
+\begin{enumerate}
+\item The parent reads the problem once, computes its \cls{Property} (category, features), normalises it if requested and runs \cls{TheoryFinder}. Then it disables limit enforcement for itself: from now on it only waits for children.
+\item \code{getSchedules} picks the schedule from \cls{Schedules} according to \opt{schedule} and the property. For \ac{CASC} 2025 there are two lists, ``quick'' and ``champions''. With $w$ workers, the first $\lfloor w/2 \rfloor$ champions run first (long slices covering many problems), followed by the quick schedule.
+\item \code{runSchedule} forks children until \code{_numWorkers} are running. Each child calls \code{runSlice}: it decodes the strategy string into the options, sets the slice time (scaled by \opt{slowness}, capped by the remaining time), prints the strategy line and runs \cls{ProvingHelper::runVampire}. If the child succeeds, it writes its result to a temporary file \code{vampire-proof-<parent pid>-<child pid>} and exits with status 0; otherwise it exits with a failure status.
+\item When a child exits with 0, the parent sends the interrupt signal (SIGINT) to all other children, waits for them, deletes their temporary files, and prints the successful child's proof (or copies it to \opt{print_proofs_to_file}).
+\item When the schedule is exhausted and time remains, it is repeated with all limits doubled, with shuffling enabled on repeats (\opt{shuffle_on_schedule_repeats}).
+\end{enumerate}
+
+\opt{cores} sets the number of workers: default 1; \code{0} means ``all'', which is the number of hardware threads, minus two if there are at least eight. Each worker gets its own random seed unless \opt{randomize_seed_for_portfolio_workers} is off.
+
+\begin{example}[A casc run]
+\begin{lstlisting}
+% Detected formulas, will run a generic FOF schedule.
+% lrs+1011_32_tgt=full:sil=2000:alpa=true:random_seed=1509124526:st=5:i=107:sd=1:ss=on:er=filter:ssat=axiom_1 on group for (1ds/107Mi)
+%  found proof, printing to "/tmp/vampire-proof-1765-1768"...
+% ...printing done.
+% SZS status Theorem for group
+\end{lstlisting}
+The second line is the strategy of the slice that ran. With several workers each line is prefixed by the child's process identifier.
+\end{example}
+
+\section{Strategy strings}\label{sec:sb-strategy-strings}
+
+\begin{definition}[Encoded strategy]
+An \kwdef{encoded strategy} is a compact string with the form
+\[
+\underbrace{\texttt{lrs}}_{\text{algorithm}}\;\underbrace{\texttt{+1011}}_{\text{selection}}\;\texttt{\_}\;\underbrace{\texttt{32}}_{\text{age:weight}}\;\texttt{\_}\;\underbrace{\texttt{opt=val:opt=val:}\dots}_{\text{other options}}\;\texttt{\_}\;\underbrace{\texttt{1}}_{\text{deciseconds}}
+\]
+\end{definition}
+
+The decoder is \cls{Options::readFromEncodedOptions} and the encoder \cls{Options::generateEncodedOptions} (\file{Shell/Options.cpp}):
+\begin{itemize}
+\item The first three characters are the saturation algorithm: \code{lrs}, \code{dis}, \code{ott}, \code{fmb}.
+\item Then a sign and the selection number: \code{+1011} is selection 1011, \code{-10} is selection $-10$ (reversed polarity).
+\item The age-weight ratio is written \code{A:W}, or just \code{W} when $A=1$: \code{32} means \code{1:32}, \code{1} means \code{1:1}.
+\item The other options use short names, separated by \code{:}.
+\item The number after the last \code{\_} is the time limit in deciseconds. A value of 0 means no time limit; such strategies carry an instruction limit \code{i=} in mega-instructions instead.
+\end{itemize}
+\opt{encode} prints the string for the current options; \opt{decode} sets all options from a string and is the way to replay a slice. For example \code{--encode on -sa discount -s 1011 -awr 3:1 -av off} prints \code{dis+1011\_3:1\_av=off\_600}, and \code{--decode dis+1011\_3:1\_av=off\_600} restores it. Related: \opt{sample_strategy} draws a random strategy for experiments; \opt{forced_options} and \opt{forbidden_options} override or veto options inside every slice. An empty \code{--decode} argument is a user error.
+
+\section{Schedules}\label{sec:sb-schedules}
+
+\file{CASC/Schedules.cpp} (about 6500 lines) is mostly lists of strategy strings, one function per schedule: \code{getCasc2025Schedule}, \code{getCascSat2025Schedule}, \code{getCasc2024Schedule}, \code{getSmtcomp2018Schedule}, the large-theory schedules of 2017, the induction schedules, and \code{snake_tptp_uns}/\code{snake_tptp_sat}. The \ac{CASC} functions branch on the problem's property: for a higher-order problem the 2025 schedule prints ``Detected a higher-order problem, will run a greedy \ac{HOL} sequence'' and runs a dedicated list. The lists are produced offline by evaluating many strategies on benchmark sets and selecting a covering sequence; the \code{spider} mode exists to support those runs. In \ac{SMTCOMP} mode, \code{prepareScheduleAndPerform} also appends copies of the schedule with extra options (shuffling, split queues, arithmetic simplification rules, induction for datatypes).
+
+\begin{keypoint}
+To replay a failed portfolio run, copy the printed strategy line and pass it to \opt{decode} together with the same \opt{random_seed}. With \ac{LRS} also save and load the trace, and remember that on a machine without performance counters the instruction limit is translated to time.
+\end{keypoint}

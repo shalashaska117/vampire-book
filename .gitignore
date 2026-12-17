@@ -1,0 +1,4 @@
+_build/
+*.pdf
+__pycache__/
+*.pyc

@@ -1,0 +1,30 @@
+% Do not use any of these inside \part, \chapter, \section or \subsection titles.
+\newcommand{\kw}[2][]{\textcolor{cConcept}{#2}\ifstrempty{#1}{\index{#2}}{\index{#1}}}
+\newcommand{\kwdef}[2][]{\textcolor{cConcept}{\textbf{#2}}\ifstrempty{#1}{\index{#2}}{\index{#1}}}
+\newcommand{\rul}[2][]{\textcolor{cRule}{\textsl{#2}}\ifstrempty{#1}{\index{#2 (rule)}}{\index{#1}}}
+% Long option names may break after each underscore (in the text and in the index columns).
+\ExplSyntaxOn
+\str_new:N \l__guide_opt_str
+\seq_new:N \l__guide_opt_seq
+\cs_generate_variant:Nn \seq_set_split:Nnn { NVV }
+\DeclareRobustCommand{\optfmt}[1]{
+  \str_set:Nn \l__guide_opt_str {#1}
+  \seq_set_split:NVV \l__guide_opt_seq \c_underscore_str \l__guide_opt_str
+  \texttt{-{}-\seq_use:Nn \l__guide_opt_seq { \_\allowbreak }}
+}
+\ExplSyntaxOff
+\DeclareRobustCommand{\soptfmt}[1]{\texttt{-\detokenize{#1}}}
+% A long option links to its row in the complete option reference (anchor opt:<name>).
+\newcommand{\opt}[1]{\hyperlink{opt:\detokenize{#1}}{\textcolor{cOption}{\optfmt{#1}}}\index{Vampire options!#1@\optfmt{#1}}}
+\input{generated/aliases}
+\newcommand{\aliaslink}[2]{\ifcsname alias@#1\endcsname\hyperlink{opt:\csname alias@#1\endcsname}{#2}\else\hyperlink{opt:\detokenize{#1}}{#2}\fi}
+\newcommand{\sopt}[1]{\aliaslink{#1}{\textcolor{cOption}{\soptfmt{#1}}}\index{Vampire options, short names!#1@\soptfmt{#1}}}
+% \optval{saturation_algorithm}{lrs} prints --saturation_algorithm lrs
+\newcommand{\optval}[2]{\hyperlink{opt:\detokenize{#1}}{\textcolor{cOption}{\optfmt{#1}~\texttt{\detokenize{#2}}}}\index{Vampire options!#1@\optfmt{#1}}}
+\newcommand{\soptval}[2]{\aliaslink{#1}{\textcolor{cOption}{\soptfmt{#1}~\texttt{\detokenize{#2}}}}\index{Vampire options, short names!#1@\soptfmt{#1}}}
+\DeclareRobustCommand{\filefmt}[1]{\nolinkurl{#1}}
+\newcommand{\folder}[1]{\href{https://github.com/vprover/vampire/tree/\VampireCommit/#1}{\textcolor{cCode}{\filefmt{#1}}}\index{source files!#1@\filefmt{#1}}}
+\newcommand{\file}[1]{\href{https://github.com/vprover/vampire/blob/\VampireCommit/#1}{\textcolor{cCode}{\filefmt{#1}}}\index{source files!#1@\filefmt{#1}}}
+\newcommand{\cls}[1]{\textcolor{cCode}{\filefmt{#1}}\index{classes and functions!#1@\filefmt{#1}}}
+\newcommand{\code}[1]{\textcolor{cCode}{\nolinkurl{#1}}}
+\newcommand{\szs}[1]{\textcolor{cStatus}{\textsf{#1}}\index{SZS statuses!#1}}

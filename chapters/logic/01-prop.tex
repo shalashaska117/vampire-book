@@ -1,0 +1,211 @@
+\chapter{Propositional logic and SAT}\label{ch:prop}
+\chaptertoc
+
+Start with the last step of the proof on the cover. The clauses $q(a)$ and $\neg q(a)$ contradict each other regardless of what $q$ means. Replace $q(a)$ by a single letter $p$ and the contradiction remains. Propositional logic studies what follows from this Boolean structure alone.
+
+\section{Syntax}\label{sec:la-prop-syntax}
+
+\begin{definition}[Propositional formula]
+Fix a set $\mathcal{P}$ of \kwdef{propositional variables} (also called atoms) $p, q, r, \dots$. The \kwdef{formulas} are built by the grammar
+\[ F ::= p \mid \top \mid \bot \mid \neg F \mid F \land F \mid F \lor F \mid F \rightarrow F \mid F \leftrightarrow F . \]
+\end{definition}
+
+$\top$ is ``true'', $\bot$ is ``false''. The connectives are negation, conjunction, disjunction, implication and equivalence. Exclusive or, $F \oplus G$, abbreviates $\neg(F \leftrightarrow G)$. Binding strength, from strongest to weakest: $\neg$, $\land$, $\lor$, $\rightarrow$, $\leftrightarrow$. Implication associates to the right: $p \rightarrow q \rightarrow r$ is $p \rightarrow (q \rightarrow r)$.
+
+A formula is a tree. Its \kw{subformulas} are the subtrees. A subformula occurs \kwdef{positively} or \kwdef{negatively} (its \kw{polarity}) depending on the number of negations above it, where the left side of an implication counts as one negation. A subformula under an equivalence occurs with both polarities. Polarity matters for clausification (\cref{sec:la-tseitin,sec:la-naming}).
+
+\section{Semantics: truth assignments}\label{sec:la-assignment}
+
+\begin{definition}[Truth assignment]
+A \kwdef{truth assignment} (or valuation) is a function $v : \mathcal{P} \to \{0,1\}$. It extends to all formulas by the truth tables below. Write $v \models F$ when $v(F) = 1$ and say that $v$ \kwdef{satisfies} $F$.
+\end{definition}
+
+\begin{center}
+\begin{tabular}{cc|ccccc}
+\toprule
+$F$ & $G$ & $\neg F$ & $F \land G$ & $F \lor G$ & $F \rightarrow G$ & $F \leftrightarrow G$ \\
+\midrule
+0 & 0 & 1 & 0 & 0 & 1 & 1 \\
+0 & 1 & 1 & 0 & 1 & 1 & 0 \\
+1 & 0 & 0 & 0 & 1 & 0 & 0 \\
+1 & 1 & 0 & 1 & 1 & 1 & 1 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{example}[Evaluating a formula]
+Let $v(p)=1$ and $v(q)=0$. Then $v(p \rightarrow q) = 0$, so $v(\neg(p \rightarrow q)) = 1$ and $v(\neg(p \rightarrow q) \lor q) = 1$.
+\end{example}
+
+A formula with $n$ variables has $2^n$ assignments. Checking all of them (the truth-table method) is correct but exponential.
+
+\section{Satisfiable, valid and unsatisfiable formulas}\label{sec:la-sat-valid}
+
+\begin{definition}[Satisfiability and validity]
+A formula $F$ is \kwdef{satisfiable} if some assignment satisfies it, \kwdef{unsatisfiable} if none does, and \kwdef{valid} (a \kw{tautology}) if every assignment satisfies it. A set of formulas is satisfiable if a single assignment satisfies all of its members at once.
+\end{definition}
+
+\begin{example}
+$p \lor \neg p$ is valid. $p \land \neg p$ is unsatisfiable. $p \rightarrow q$ is satisfiable (take $p=0$) but not valid (take $p=1, q=0$).
+\end{example}
+
+\begin{keypoint}[Validity and unsatisfiability are duals]
+$F$ is valid if and only if $\neg F$ is unsatisfiable. A procedure that detects unsatisfiability therefore also proves validity. Every refutational prover, Vampire included, is built on this fact.
+\end{keypoint}
+
+\section{Entailment, equivalence and equisatisfiability}\label{sec:la-entailment}
+
+\begin{definition}[Logical consequence]
+A set of formulas $\Gamma$ \kwdef{entails} $F$, written $\Gamma \models F$, if every assignment that satisfies all formulas in $\Gamma$ also satisfies $F$. Two formulas are \kwdef{equivalent}, $F \equiv G$, if exactly the same assignments satisfy them.
+\end{definition}
+
+\begin{theorem}[Refutation principle]
+$\Gamma \models F$ if and only if $\Gamma \cup \{\neg F\}$ is unsatisfiable.
+\end{theorem}
+
+Proof: an assignment that satisfies $\Gamma \cup \{\neg F\}$ is exactly an assignment that satisfies $\Gamma$ but not $F$, that is, a counterexample to $\Gamma \models F$.
+
+Clausification needs a weaker notion than equivalence. Two formulas (or sets) are \kwdef{equisatisfiable} when one is satisfiable exactly when the other is. $p$ and $q$ are equisatisfiable (both are satisfiable) but not equivalent. The Tseitin transformation (\cref{sec:la-tseitin}) and Skolemization (\cref{sec:la-skolem}) preserve only equisatisfiability. For a refutational prover that is enough: it only asks whether the set is unsatisfiable.
+
+\begin{example}[Equivalences used everywhere]
+De Morgan: $\neg(F \land G) \equiv \neg F \lor \neg G$ and $\neg(F \lor G) \equiv \neg F \land \neg G$. Double negation: $\neg\neg F \equiv F$. Implication: $F \rightarrow G \equiv \neg F \lor G$. Equivalence: $F \leftrightarrow G \equiv (\neg F \lor G) \land (F \lor \neg G)$. Distributivity: $F \lor (G \land H) \equiv (F \lor G) \land (F \lor H)$.
+\end{example}
+
+\section{Literals, clauses, CNF and DNF}\label{sec:la-cnf}
+
+\begin{definition}[Literal and clause]
+A \kwdef{literal} is a variable $p$ (a positive literal) or its negation $\neg p$ (a negative literal). Two literals are \kwdef{complementary} if one is the negation of the other; $\overline{L}$ is the complement of $L$. A \kwdef{clause} is a finite disjunction of literals $L_1 \lor \dots \lor L_n$, usually treated as a set. A \kwdef{unit clause} has exactly one literal. The \kwdef{empty clause}, written $\square$, has no literal and is unsatisfiable.
+\end{definition}
+
+\begin{definition}[Normal forms]
+A formula is in \ac{CNF} if it is a conjunction of clauses, and in \ac{DNF} if it is a disjunction of conjunctions of literals. A \ac{CNF} is usually written as a set of clauses.
+\end{definition}
+
+Every formula has an equivalent \ac{CNF} and an equivalent \ac{DNF}: push negations to the atoms with De Morgan and double negation, then distribute. The two forms are asymmetric:
+\begin{itemize}
+\item Satisfiability of a \ac{DNF} is trivial (one conjunction without complementary literals suffices). Satisfiability of a \ac{CNF} is the hard problem \ac{SAT}.
+\item Validity of a \ac{CNF} is trivial (every clause must contain a complementary pair). Validity of a \ac{DNF} is hard.
+\end{itemize}
+
+\begin{example}[Exponential blow-up of distribution]
+$(p_1 \land q_1) \lor (p_2 \land q_2) \lor \dots \lor (p_n \land q_n)$ has $2n$ literal occurrences. Its equivalent \ac{CNF} contains one clause for each way of picking $p_i$ or $q_i$ from every conjunction: $2^n$ clauses of length $n$. This is why provers do not clausify by distribution alone.
+\end{example}
+
+\section{The Tseitin transformation}\label{sec:la-tseitin}
+
+\begin{definition}[Tseitin transformation]
+For each non-atomic subformula $G$ introduce a fresh variable $n_G$ and the defining equivalence $n_G \leftrightarrow G'$, where $G'$ is $G$ with its immediate subformulas replaced by their names. The result, the name of the whole formula asserted as a unit clause plus the clauses of all definitions, is \kw{equisatisfiable} with the input and has linear size.
+\end{definition}
+
+\begin{example}[Tseitin on $(p \land q) \lor r$]
+Name $n \leftrightarrow (p \land q)$. Its clauses are $\neg n \lor p$, $\neg n \lor q$ and $n \lor \neg p \lor \neg q$. The top formula becomes the clause $n \lor r$. Any model of the four clauses satisfies $(p \land q) \lor r$; any model of $(p \land q) \lor r$ extends to the clauses by setting $n := p \land q$.
+\end{example}
+
+\begin{keypoint}[Polarity halves the definitions (Plaisted and Greenbaum)]
+If $G$ occurs only positively, the implication $n_G \rightarrow G'$ is enough; if only negatively, $G' \rightarrow n_G$ is enough. In the example $n$ occurs positively, so the clause $n \lor \neg p \lor \neg q$ can be dropped. The full equivalence is needed only for subformulas under $\leftrightarrow$ or $\oplus$.
+\end{keypoint}
+
+\begin{invampire}
+The same idea at first-order level is \kw{naming}, described in \cref{sec:la-naming}. \file{Shell/Naming.cpp} introduces a one-sided definition $\neg n(\bar x) \lor F(\bar x)$ and a two-sided one only for subformulas under an equivalence.
+\end{invampire}
+
+\section{Complexity: SAT is NP-complete}\label{sec:la-np}
+
+\begin{theorem}[Cook 1971, Levin 1973]
+\ac{SAT}, the satisfiability problem for propositional formulas in \ac{CNF}, is \ac{NP}-complete. Consequently propositional validity is \ac{coNP}-complete.
+\end{theorem}
+
+\ac{SAT} is in \ac{NP} because a satisfying assignment is a certificate that can be checked in linear time. Every problem in \ac{NP} reduces to it. No polynomial algorithm is known, and none exists unless P = \ac{NP}. In practice, modern solvers decide industrial instances with millions of clauses, because real instances have structure that conflict-driven search exploits (\cref{sec:la-cdcl}).
+
+\section{Propositional resolution}\label{sec:la-prop-resolution}
+
+\begin{definition}[Resolution rule]
+From two clauses that contain a complementary pair, derive their \kwdef{resolvent}:
+\[ \frac{C \lor p \qquad D \lor \neg p}{C \lor D}\;(\text{\rul{resolution}}) \]
+\end{definition}
+
+The rule is \kw{sound}: any assignment that satisfies both premises satisfies the conclusion, because either $p$ is false and $C$ holds, or $p$ is true and $D$ holds. Resolving $p$ against $\neg p$ gives $\square$.
+
+\begin{theorem}[Refutational completeness of propositional resolution]
+A finite set of clauses $S$ is unsatisfiable if and only if $\square$ can be derived from $S$ by resolution.
+\end{theorem}
+
+\begin{example}[A resolution refutation]
+$S = \{\, p \lor q,\ \neg p \lor q,\ p \lor \neg q,\ \neg p \lor \neg q \,\}$.
+Resolve $p \lor q$ with $\neg p \lor q$ on $p$: $q$. Resolve $p \lor \neg q$ with $\neg p \lor \neg q$: $\neg q$. Resolve $q$ with $\neg q$: $\square$. So $S$ is unsatisfiable.
+\end{example}
+
+A set is \kwdef{saturated} under resolution when every resolvent of its clauses is already in it (or is a tautology). A saturated set without $\square$ is satisfiable. This is the propositional seed of the saturation idea that Vampire is built on (\cref{ch:superposition}).
+
+Resolution proofs can be long: Haken (1985) proved that every resolution refutation of the pigeonhole formulas (put $n+1$ pigeons in $n$ holes) has exponential size. Resolution is complete, not efficient on every input.
+
+\begin{invampire}[Resolution as preprocessing]
+The Davis--Putnam idea of eliminating a variable by replacing all clauses on it with all their resolvents survives in Vampire as \opt{predicate_elimination} (\sopt{pel}, default \code{off}), which eliminates predicates after clausification (Khasidashvili and Korovin, 2016).
+\end{invampire}
+
+\section{The DPLL procedure}\label{sec:la-dpll}
+
+\begin{definition}[DPLL]
+The \ac{DPLL} procedure (Davis, Putnam, Logemann, Loveland, 1962) decides satisfiability of a clause set by depth-first search over partial assignments, simplifying the clauses after each choice.
+\end{definition}
+
+It uses three steps:
+\begin{description}[leftmargin=1.5em]
+\item[\kw{Unit propagation}.] If a clause has all literals false except one unassigned literal $L$, then $L$ must be true. Set it and repeat. Also called \ac{BCP}.
+\item[\kw{Pure literal elimination}.] If a variable occurs with one polarity only, set it to satisfy those occurrences.
+\item[\kw{Splitting}.] Otherwise pick an unassigned variable $p$ (a \kwdef{decision}), try $p = 1$, and if that leads to a conflict, backtrack and try $p = 0$.
+\end{description}
+
+\begin{lstlisting}
+DPLL(S, v):
+  v := unit_propagate(S, v)
+  if some clause is false under v: return UNSAT
+  if every clause is true under v:  return SAT
+  pick an unassigned p
+  return DPLL(S, v + {p=1}) or DPLL(S, v + {p=0})
+\end{lstlisting}
+
+\begin{example}[DPLL run]
+$S = \{\, \neg p \lor q,\ \neg q \lor r,\ \neg r \lor \neg p,\ p \lor s \,\}$. Decide $p = 1$. Propagate $q = 1$ from the first clause, $r = 1$ from the second; the third clause $\neg r \lor \neg p$ is now false: conflict. Backtrack, set $p = 0$. Propagate $s = 1$ from the fourth clause. All clauses are true: satisfiable with $p=0, s=1$.
+\end{example}
+
+\section{CDCL: conflict-driven clause learning}\label{sec:la-cdcl}
+
+\ac{CDCL} is \ac{DPLL} plus learning. It is the algorithm inside MiniSat, CaDiCaL and every other competitive \ac{SAT} solver.
+
+\subsection{Decision levels and the implication graph}\label{sec:la-implication-graph}
+Each decision opens a new \kwdef{decision level}. Every propagated literal records its \kw{reason}, the clause that forced it. Literals as nodes and reasons as edges form the \kwdef{implication graph}. A \kwdef{conflict} is a clause whose literals are all false.
+
+\subsection{Conflict analysis and learned clauses}\label{sec:la-learning}
+At a conflict the solver walks backwards through the implication graph and resolves the conflicting clause with the reasons of its literals, until the result contains exactly one literal assigned at the current decision level. That literal is the first \ac{UIP}. The result is the \kwdef{learned clause}. It is a logical consequence of the input, because it was obtained by resolution steps, and it is added to the clause set so the same conflict cannot recur.
+
+\begin{example}[Learning from the DPLL run above]
+The conflict clause is $\neg r \lor \neg p$. Its literal $\neg r$ was falsified by $r$, whose reason is $\neg q \lor r$; resolving gives $\neg q \lor \neg p$. $q$ has reason $\neg p \lor q$; resolving gives $\neg p$. Only one literal of the current level remains, so the learned clause is the unit $\neg p$: no model has $p = 1$.
+\end{example}
+
+\subsection{Non-chronological backjumping}\label{sec:la-backjump}
+The solver jumps back to the second-highest decision level that occurs in the learned clause (level 0 for a unit), not merely one level up. There the learned clause is unit and propagates immediately. This skips whole subtrees that \ac{DPLL} would explore again.
+
+\subsection{Watched literals}\label{sec:la-watched}
+Unit propagation dominates the running time. Each clause watches two of its non-false literals. A clause needs attention only when one of its watched literals becomes false; then the solver looks for a replacement watch, and if none exists the clause is unit or conflicting. Backtracking needs no work on the watches.
+
+\subsection{Heuristics and restarts}\label{sec:la-restarts}
+Branching uses \ac{VSIDS}: bump the activity of variables in each learned clause and decay all activities, so the search focuses on recent conflicts. \kw{Phase saving} reuses the last value of a variable. \kw{Restarts} periodically drop all decisions but keep the learned clauses. Learned clauses are deleted when they stop being useful.
+
+\begin{keypoint}[CDCL produces resolution proofs]
+Every learned clause is a resolvent chain. When a \ac{CDCL} solver answers unsatisfiable, its learned clauses form a resolution refutation. Solvers can emit it in the \ac{DRAT} format for independent checking.
+\end{keypoint}
+
+\section{SAT solvers in Vampire}\label{sec:la-sat-in-vampire}
+
+\begin{invampire}[Which solvers, and what for]
+Vampire talks to \ac{SAT} solvers through the interface \cls{SAT::SATSolver} (\file{SAT/SATSolver.hpp}). The option \opt{sat_solver} (\sopt{sas}) picks one of:
+\begin{itemize}
+\item \code{minisat} (default): MiniSat, bundled as source in \folder{Minisat/}, wrapped by \file{SAT/MinisatInterfacing.cpp};
+\item \code{cadical}: CaDiCaL, a git submodule (version 2.1.3 in the current build), wrapped by \file{SAT/CadicalInterfacing.cpp};
+\item \code{z3}: the Z3 \ac{SMT} solver, only in builds linked to Z3, wrapped by \file{SAT/Z3Interfacing.cpp}.
+\end{itemize}
+The chosen solver serves two consumers. \ac{AVATAR} (\cref{ch:avatar}) uses it to choose which clause components are asserted. Finite model building (\cref{ch:fmb}) uses it to solve the ground encoding at fixed domain sizes. \cls{SAT::ProofProducingSATSolver} wraps the solver and records which premises were asserted, so that the \acs{AVATAR} part of a proof can be reconstructed.
+
+A third, separate use: \kw{SAT-based subsumption} in \file{SATSubsumption/SATSubsumptionAndResolution.cpp} encodes ``does clause $C$ subsume clause $D$?'' as a small \ac{SAT} problem and solves it with its own embedded solver in \folder{SATSubsumption/subsat/}.
+\end{invampire}

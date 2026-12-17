@@ -1,0 +1,134 @@
+\chapter{Inference rules in the code}\label{ch:inferences}
+\chaptertoc
+\sloppy
+
+This chapter is a map from rules to code. For each engine it gives the file, the rule it implements and the option that switches it on. Everything here is read off \cls{SaturationAlgorithm::createFromOptions} and \cls{SaturationAlgorithm::createISE} at the pinned revision.
+
+\section{The engine interfaces}\label{sec:sb-engine-interfaces}
+
+All inference engines derive from interfaces in \file{Inferences/InferenceEngine.hpp}. Check the interface to determine when the rule runs.
+
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}p{0.34\textwidth}X@{}}
+\toprule
+\textbf{Interface} & \textbf{Contract} \\
+\midrule
+\cls{GeneratingInferenceEngine} & \code{generateClauses(premise)}: all conclusions of the rule with the given clause and active partners. \\
+\cls{SimplifyingGeneratingInference} & \code{generateSimplify(premise)}: conclusions, plus a flag saying the premise became redundant. Used by arithmetic and \ac{ALASCA} rules. \\
+\cls{ImmediateSimplificationEngine} & \code{simplify(cl)}: return the clause, a simpler replacement, or null for deletion. No partners. \\
+\cls{ImmediateSimplificationEngineMany} & As above but may return several clauses. \\
+\cls{ForwardSimplificationEngine} & \code{perform(cl, replacement, premises)}: true if \code{cl} is redundant given stored clauses. \\
+\cls{BackwardSimplificationEngine} & \code{perform(cl, records)}: the stored clauses that \code{cl} makes redundant, each with an optional replacement. \\
+\cls{SimplificationEngine} & Replace a clause by an iterator of clauses (lazy higher-order clausification). \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Composites bundle engines: \cls{CompositeGIE} for generating rules, \cls{CompositeSGI} for simplifying-generating ones (the composite generating engine is pushed into it first), \cls{CompositeISE} and \cls{CompositeISEMany} for immediate simplifications.
+
+\section{Generating inferences}\label{sec:sb-generating-table}
+
+The table lists every generating engine that \cls{createFromOptions} can register. ``Equality'' means \code{couldEqualityArise(prb,opt)}: the problem has equality or preprocessing may introduce it. ``\ac{ALASCA}'' means \code{doesAlascaTakeOver}: \opt{abstracting_linear_arithmetic_superposition_calculus} is on and the problem has arithmetic that \ac{ALASCA} handles.
+
+\begin{longtable}{@{}p{0.27\textwidth}p{0.3\textwidth}p{0.35\textwidth}@{}}
+\toprule
+\textbf{Engine (file in \texttt{Inferences/})} & \textbf{Rule} & \textbf{Registered when} \\
+\midrule\endhead
+\cls{Superposition} (\file{Inferences/Superposition.cpp}) & \rul{Superposition} into positive and negative literals & equality, \opt{superposition} on (default), not \ac{ALASCA} \\
+\cls{EqualityResolution} & \rul{Equality resolution} & equality, or \ac{UWA} not off \\
+\cls{EqualityFactoring} & \rul{Equality factoring} & equality, not \ac{ALASCA} \\
+\cls{BinaryResolution} & \rul{Binary resolution} (ordered, with selection) & \opt{binary_resolution} on (default), not \ac{ALASCA} \\
+\cls{Factoring} & \rul{Factoring} & always \\
+\cls{URResolution} & \rul{Unit-resulting resolution} & \opt{unit_resulting_resolution} not off \\
+\cls{ExtensionalityResolution} & \rul{Extensionality resolution} & \opt{extensionality_resolution} not off \\
+\cls{FOOLParamodulation} & \rul{FOOL paramodulation}: $C[s] \Rightarrow C[\top] \lor s = \bot$ & \opt{fool_paramodulation} \\
+\cls{Induction} & \rul{Induction} (\cref{sec:sb-induction}) & \opt{induction} not \code{none} \\
+\cls{Instantiation} & heuristic instantiation of variables & \opt{instantiation} \\
+\cls{DefinitionIntroduction} & introduce definitions for repeated terms & \sopt{fdi} $>0$ \\
+\cls{FunctionDefinitionRewriting} & rewrite with recognised function definitions & \opt{function_definition_rewriting} \\
+\cls{AcyclicityGIE}, \cls{AcyclicityGIE1} & datatype acyclicity & equality, term algebras, \opt{term_algebra_acyclicity} \code{rule} or \code{light} \\
+\cls{InjectivityGIE} & constructor injectivity & equality, term algebras, \opt{term_algebra_rules} on (default) \\
+\cls{ArgCong}, \cls{NegativeExtensionality} & higher-order argument congruence and negative extensionality & higher-order problem \\
+\cls{PositiveExtensionality} & $C \lor t\,X = s\,X \Rightarrow C \lor t = s$ & higher-order, \opt{pos_ext} \\
+\cls{ImitateProject} & imitation and projection steps of higher-order unification & higher-order, unless \ac{UWA} is \code{hol} with depth $>0$ \\
+\cls{Choice}, \cls{Cases}, \cls{PrimitiveInstantiation}, \cls{LeibnizEqualityElimination}, \cls{BoolEqToDiseq}, \cls{Injectivity}, \cls{LazyClausificationGIE} & higher-order rules (\cref{ch:hol}) & higher-order and their options \\
+\bottomrule
+\end{longtable}
+
+Simplifying-generating rules pushed into the \cls{CompositeSGI}:
+\begin{itemize}
+\item \cls{PolynomialEvaluationRule}, \cls{Cancellation}, \cls{GaussianVariableElimination} and the arithmetic subterm generalisations, when \opt{evaluation}, \opt{cancellation}, \opt{gaussian_variable_elimination} or \opt{arithmetic_subterm_generalizations} is \code{cautious}. With \code{force} the same rules run as immediate simplifications instead.
+\item \cls{TheoryInstAndSimp}, when \opt{theory_instantiation} is not \code{off} and Vampire is built with Z3 (\cref{sec:sb-thi}).
+\item The \ac{ALASCA} rules, when \ac{ALASCA} takes over (\cref{sec:sb-alasca}).
+\end{itemize}
+
+\section{Immediate simplifications}\label{sec:sb-ise-table}
+
+Built by \cls{createISE} and applied to every new clause. Listed in the order they run (the reverse of registration).
+
+\begin{longtable}{@{}p{0.36\textwidth}p{0.57\textwidth}@{}}
+\toprule
+\textbf{Engine} & \textbf{Effect and switch} \\
+\midrule\endhead
+answer-literal processors & With \opt{question_answering}: resolve or remove answer literals. \\
+\cls{DuplicateLiteralRemovalISE} & Remove repeated literals. Always. \\
+\cls{TautologyDeletionISE} & Delete clauses containing $L$ and $\neg L$, or $t=t$. Always. \\
+\cls{TrivialInequalitiesRemovalISE} & Remove literals $t \neq t$. With equality. \\
+\cls{PushUnaryMinus} & $-(t+s) \Rightarrow -t + -s$, $-(-t) \Rightarrow t$. \opt{push_unary_minus}. \\
+\cls{InterpretedEvaluation} & Evaluate ground arithmetic, for example $2+3 \Rightarrow 5$. \optval{evaluation}{simple} (default) on arithmetic problems. \\
+\cls{DistinctnessISE}, \cls{InjectivityISE}, \cls{NegativeInjectivityISE} & Datatype constructor rules. Term algebras and \opt{term_algebra_rules}. \\
+\cls{DistinctEqualitySimplifier} & Use declared distinct objects. Only if distinct groups exist. \\
+\cls{BetaEtaSimplify}, \cls{FlexFlexSimplify}, \cls{BoolSimp} & Higher-order normalisation (\cref{ch:hol}). \\
+\cls{Condensation}, \cls{FastCondensation} & Replace $C$ by a proper subclause that is an instance of it. \opt{condensation} \code{on} or \code{fast}. \\
+\cls{EquationalTautologyRemoval} & Delete clauses valid by congruence closure. \opt{equational_tautology_removal}. \\
+\cls{SubsumptionEqualityResolution} & Subsumption resolution against the implicit $x=x$. \opt{subsumption_equality_resolution}. \\
+\cls{InnerRewriting} & $C[t_1] \lor t_1 \neq t_2 \Rightarrow C[t_2] \lor t_1 \neq t_2$ if $t_1 \succ t_2$. \opt{inner_rewriting}. Runs last because it is expensive. \\
+\bottomrule
+\end{longtable}
+
+\section{Forward and backward simplifications}\label{sec:sb-forward-table}
+
+Forward simplifiers run in this order; the first that succeeds ends the check.
+
+\begin{enumerate}
+\item \textbf{Forward subsumption and subsumption resolution}: \cls{CodeTreeForwardSubsumptionAndResolution} when \opt{code_tree_subsumption} is on (default), otherwise \cls{ForwardSubsumptionAndResolution}, which uses \ac{SAT}-based matching. Switched by \opt{forward_subsumption} (\sopt{fs}, default on) and \opt{forward_subsumption_resolution} (\sopt{fsr}, default on; it requires \sopt{fs}).
+\item \textbf{Forward demodulation}: \cls{ForwardDemodulation} rewrites the new clause with stored unit equalities. \opt{forward_demodulation} (\sopt{fd}): \code{all} (default) or \code{preordered} (only equations already oriented by the ordering).
+\item \textbf{Forward subsumption demodulation}: \cls{ForwardSubsumptionDemodulation}, demodulation with a non-unit equation whose other literals subsume part of the target. \opt{forward_subsumption_demodulation} (\sopt{fsd}).
+\item \textbf{Forward literal rewriting}: \cls{ForwardLiteralRewriting}, using stored equivalences between literals. \opt{forward_literal_rewriting} (\sopt{flr}); incomplete.
+\item \textbf{Global subsumption}: \cls{GlobalSubsumption}, which grounds generated clauses into a \ac{SAT} solver and replaces $C \lor L$ by $C$ when the grounding of $C$ is implied. \opt{global_subsumption} (\sopt{gs}).
+\item \textbf{Function definition demodulation}, with \opt{function_definition_rewriting}.
+\end{enumerate}
+The expensive forward simplifier \cls{ForwardGroundJoinability} (\opt{forward_ground_joinability}, \sopt{fgj}) runs only on the selected clause, just before activation: it deletes an equation whose ground instances are all joinable by the current rewrite system.
+
+Backward simplifiers, in the order they run:
+\begin{enumerate}
+\item \cls{BackwardSubsumptionAndResolution}: \opt{backward_subsumption} (\sopt{bs}) and \opt{backward_subsumption_resolution} (\sopt{bsr}), each \code{off} (default), \code{on} or \code{unit_only}.
+\item \cls{BackwardSubsumptionDemodulation}: \opt{backward_subsumption_demodulation} (\sopt{bsd}).
+\item \cls{BackwardDemodulation}: \opt{backward_demodulation} (\sopt{bd}), \code{off} (default), \code{all} or \code{preordered}.
+\end{enumerate}
+
+\begin{keypoint}[What runs with no options at all]
+Generating: superposition, equality resolution, equality factoring, binary resolution, factoring. Immediate: duplicate literal removal, tautology deletion, trivial inequality removal, simple evaluation on arithmetic. Forward: subsumption and subsumption resolution with code trees, then forward demodulation. Backward: \emph{nothing}; backward subsumption and backward demodulation are off by default and are switched on by most portfolio strategies. \ac{AVATAR} splitting is on (\opt{avatar}).
+\end{keypoint}
+
+\section{Details of the main rules as implemented}\label{sec:sb-rule-details}
+
+\subsection{Superposition}
+\cls{Superposition} retrieves partners from two term indexes: \cls{SuperpositionSubtermIndex} (subterms of selected literals, to rewrite \emph{into}) and \cls{SuperpositionLHSIndex} (maximal sides of selected positive equalities, to rewrite \emph{from}). Options that change the rule:
+\begin{itemize}
+\item \opt{simultaneous_superposition} (\sopt{sims}, default on): rewrite every occurrence of the unified subterm in the whole clause, not only in the target literal.
+\item \opt{superposition_from_variables} (\sopt{sfv}, default on): allow the rewritten side to be a variable. Turning it off is incomplete.
+\item \opt{literal_maximality_aftercheck} (\sopt{lma}, default on): after applying the unifier, recheck that the literals are still maximal, and skip the inference if not.
+\end{itemize}
+
+\subsection{Demodulation and its redundancy check}
+Forward demodulation looks up generalisations of each subterm of the new clause in \cls{DemodulationLHSIndex}, a code tree. A rewrite with $s=t$ needs $s\sigma \succ t\sigma$. Some rewrites of equations are not redundancy steps and would break completeness; \opt{demodulation_redundancy_check} (\sopt{drc}) controls this: \code{encompass} (default) treats demodulation as encompassment demodulation (Duarte and Korovin, \ac{IJCAR} 2022), \code{ordering} checks the condition explicitly, \code{labeled} adds rewriting between incomparable equations by derivation order, \code{off} skips the check and is incomplete. \opt{forward_demodulation_term_ordering_diagrams} (\sopt{fdtod}, default on) precompiles the ordering checks of each demodulator into a \kw{term ordering diagram} so they run faster.
+
+\subsection{Subsumption and subsumption resolution}
+$C$ subsumes $D$ if $C\sigma \subseteq D$ as multisets. Subsumption resolution deletes a literal: if $C = C' \lor L$ and $D = D' \lor \neg L\sigma$ with $C'\sigma \subseteq D'$, then $D$ can be replaced by $D'$. The default forward check uses code trees, which compile stored clauses into matching programs (\cref{sec:sb-code-trees}). Backward checks and the non-code-tree forward check use \ac{SAT}-based subsumption (\cref{sec:sb-sat-subsumption}).
+
+\subsection{Unit-resulting resolution}
+\cls{URResolution} resolves a non-unit clause against unit clauses until one literal remains. \code{ec_only} derives only empty clauses (useful with \ac{AVATAR}), \code{on} derives units with a heuristic that skips extra empty clauses, \code{full} drops that heuristic and is complete also under \ac{AVATAR}.
+
+\subsection{Partial redundancy}
+\opt{partial_redundancy_check} (\sopt{prc}) and its companions skip generating inferences on clause \emph{instances} on which a simplifying inference was already done. The data lives in \cls{PartialRedundancyHandler} (\file{Shell/PartialRedundancyHandler.cpp}) and is attached to \ac{AVATAR} split levels so it can be deactivated on backtracking.

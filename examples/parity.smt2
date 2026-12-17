@@ -1,0 +1,6 @@
+(set-logic LIA)
+(declare-fun x () Int)
+(declare-fun y () Int)
+(assert (= (+ x y) 10))
+(assert (= (- x y) 3))
+(check-sat)

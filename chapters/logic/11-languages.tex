@@ -1,0 +1,196 @@
+\chapter{Problem languages, answers and proofs}\label{ch:languages}
+\chaptermark{Problem languages, answers and proofs}
+\chaptertoc
+
+Provers talk to the world in standard formats: the problem goes in as \ac{TPTP} or \ac{SMTLIB}, the answer comes out as an \ac{SZS} status, and the evidence as a \ac{TSTP} derivation or a model. This chapter is a reference for all three.
+
+\section{The TPTP problem library and its languages}\label{sec:lb-tptp}
+
+\begin{definition}[TPTP]
+\ac{TPTP} is the standard library of test problems for \ac{ATP} systems, maintained by Geoff Sutcliffe since 1993, with thousands of problems in domains such as group theory (\texttt{GRP}), set theory (\texttt{SET}) and software verification (\texttt{SWV}). It also defines the input languages most provers read.
+\end{definition}
+
+Each formula is an \kw{annotated formula}:
+\begin{lstlisting}
+language(name, role, formula, source, useful_info).
+\end{lstlisting}
+\begin{center}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+Language & Content \\
+\midrule
+\texttt{cnf} & \ac{CNF}: clauses, disjunctions of literals, variables implicitly universal \\
+\texttt{fof} & \ac{FOF}: untyped first-order formulas with quantifiers \\
+\texttt{tff} & \ac{TFF}: typed first-order with type declarations and arithmetic; also \ac{TF1} (polymorphic) and \ac{TXF} (with \acs{FOOL} constructs) \\
+\texttt{thf} & \ac{THF}: typed higher-order, with lambda and application; also \ac{THone} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Syntax at a glance}\label{sec:lb-tptp-syntax}
+Variables start with an uppercase letter, constants and functions with lowercase. Connectives: \texttt{\textasciitilde} (not), \texttt{|} (or), \texttt{\&} (and), \texttt{=>}, \texttt{<=}, \texttt{<=>}, \texttt{<\textasciitilde>} (xor); quantifiers \texttt{![X]:} and \texttt{?[X]:}; equality \texttt{=} and \texttt{!=}; \texttt{\$true}, \texttt{\$false}.
+
+\begin{lstlisting}
+fof(left_inverse, axiom, ![X]: mult(inv(X),X) = e).
+tff(nat_type, type, nat: $tType).
+tff(succ_type, type, succ: nat > nat).
+tff(plus_comm, conjecture, ![X:$int, Y:$int]: $sum(X,Y) = $sum(Y,X)).
+thf(id_type, type, id: $i > $i).
+thf(id_def, axiom, id = (^[X:$i]: X)).
+\end{lstlisting}
+
+\subsection{Roles}\label{sec:lb-tptp-roles}
+\begin{center}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+Role & Meaning \\
+\midrule
+\texttt{axiom} & assumed true \\
+\texttt{hypothesis} & assumed true, specific to this problem rather than a general theory \\
+\texttt{definition} & a definition of a symbol, assumed true \\
+\texttt{lemma}, \texttt{theorem} & known consequences, may be used \\
+\texttt{conjecture} & to be proved; the prover negates it \\
+\texttt{negated\_conjecture} & already negated conjecture, typical in \ac{CNF} problems \\
+\texttt{question} & a conjecture whose existential witnesses are wanted as the answer \\
+\texttt{type} & a type or symbol declaration in typed languages \\
+\texttt{plain} & a derived formula with no special role, used in derivations \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Includes and annotations}\label{sec:lb-tptp-include}
+\texttt{include('Axioms/GRP004-0.ax').} reads a shared axiom file, resolved against the \texttt{TPTP} environment variable; an optional list selects formulas by name. The fourth and fifth fields of a formula are \kw{annotations}: in problems they record the source, in derivations they record the inference that produced the formula (\cref{sec:lb-tstp}). Problem files start with a comment header giving the domain, the expected \ac{SZS} status (\texttt{\% Status: Theorem}) and a difficulty rating.
+
+\section{SMT-LIB 2}\label{sec:lb-smtlib}
+
+\begin{definition}[SMT-LIB]
+\ac{SMTLIB} is the standard input language of \ac{SMT} solvers, a sequence of S-expression commands, with a large benchmark library organised by \kw{logic}.
+\end{definition}
+
+\lstinputlisting{examples/positive.smt2}
+Vampire answers \texttt{unsat} here: the two assertions contradict each other. \texttt{declare-datatypes} declares algebraic datatypes; \texttt{get-model} and \texttt{exit} are also common.
+
+\subsection{Logic names}\label{sec:lb-smt-logics}
+Logic names are built from components: \ac{QF} (no quantifiers), A (arrays), \ac{UF}, \ac{DT}, \ac{LIA}, \ac{LRA}, \ac{NIA}, \ac{NRA}, \ac{BV}. Examples: \ac{UFLIA}, \ac{AUFLIA}, \texttt{QF\_UF}, \texttt{UFDT}. Vampire is strongest on logics \emph{with} quantifiers, where \ac{SMT} solvers rely on heuristic instantiation; it does not support bit-vectors.
+
+\begin{invampire}
+\opt{input_syntax} chooses \texttt{tptp}, \texttt{smtlib2} or \texttt{auto} (default: pick a parser from the file name, fall back to the other one on a parse error). With \ac{SMTLIB} input Vampire still prints an \ac{SZS} status by default (\szs{Unsatisfiable} for the example above). Parsers: \file{Parse/TPTP.cpp}, \file{Parse/SMTLIB2.cpp}. \opt{output_mode} \texttt{smtcomp} prints only \texttt{sat}, \texttt{unsat} or \texttt{unknown}.
+\end{invampire}
+
+\section{The SZS status ontology}\label{sec:lb-szs}
+
+\begin{definition}[SZS status]
+The \ac{SZS} ontology (Sutcliffe, 2008) fixes the words a prover uses to report its result. Let $Ax$ be the axioms and $C$ the conjecture.
+\end{definition}
+
+\subsection{Success statuses}\label{sec:lb-szs-success}
+\begin{center}
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+Status & Meaning \\
+\midrule
+\szs{Theorem} (THM) & every model of $Ax$ is a model of $C$: the conjecture follows \\
+\szs{ContradictoryAxioms} (CAX) & $Ax$ has no models; the conjecture follows trivially. Vampire reports it when the refutation does not use the negated conjecture \\
+\szs{CounterSatisfiable} (CSA) & some model of $Ax$ is a model of $\neg C$: a countermodel exists \\
+\szs{CounterTheorem} (CTH) & every model of $Ax$ is a model of $\neg C$ \\
+\szs{Satisfiable} (SAT) & for a problem without conjecture: $Ax$ has a model \\
+\szs{Unsatisfiable} (UNS) & for a problem without conjecture: $Ax$ has no model (typical for \ac{CNF} problems) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+The three-letter codes are the ontology's abbreviations.
+
+\subsection{No-success statuses}\label{sec:lb-szs-nosuccess}
+\begin{center}
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+Status & Meaning \\
+\midrule
+\szs{GaveUp} (GUP) & the prover stopped without an answer, for example after saturating with an incomplete strategy \\
+\szs{Timeout} (TMO) & the time limit was reached \\
+\szs{MemoryOut} (MMO) & the memory limit was reached \\
+\szs{ResourceOut} (RSO) & some other resource limit was reached \\
+\szs{Inappropriate} (IAP) & the problem is outside what the system handles (for example, a logic it does not support) \\
+\szs{Unknown} (UNK) & no answer, reason unspecified \\
+\szs{Error} (ERR), \szs{InputError} (INE), \szs{SyntaxError} (SYE) & the system or the input failed \\
+\bottomrule
+\end{tabularx}
+\end{center}
+Vampire additionally prints \texttt{InstrOut} when its instruction limit (\opt{instruction_limit}) is reached.
+
+\begin{keypoint}[Theorem versus ContradictoryAxioms]
+A prover that derives $\square$ only knows that $Ax \land \neg C$ is unsatisfiable. If the proof never uses $\neg C$, the axioms alone are inconsistent, and ``theorem'' would be misleading. The distinction matters in practice: a clausification bug that makes the axioms inconsistent shows up as \szs{ContradictoryAxioms} rather than as extra theorems.
+\end{keypoint}
+
+\section{SZS output forms}\label{sec:lb-szs-output}
+
+The evidence is printed between \texttt{\% SZS output start} \textit{Form} and \texttt{\% SZS output end} \textit{Form}:
+\begin{center}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+Form & Content \\
+\midrule
+\texttt{Proof} & a derivation of the conjecture from the axioms (Vampire's default label for refutations) \\
+\texttt{Refutation}, \texttt{CNFRefutation} & a derivation of $\square$, the second entirely in clauses \\
+\texttt{FiniteModel} & a finite interpretation, in \acs{TPTP} syntax \\
+\texttt{Saturation} & a saturated clause set, evidence of satisfiability \\
+\texttt{Answers} & witnesses for a \texttt{question} (question answering) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{example}[Question answering]
+Facts \texttt{parent(tom,bob)}, \texttt{parent(bob,ann)}, the grandparent rule, and \texttt{fof(q, question, ?[W]: grandparent(W, ann))}. Vampire answers
+\begin{lstlisting}
+% SZS status Theorem for qa
+% SZS answers Tuple [[W:=tom]|_] for qa
+\end{lstlisting}
+It adds an \kw{answer literal} $\mathit{ans}(W)$ to the negated question and reports the instantiation that reaches a clause containing only answer literals (\file{Shell/AnswerLiteralManager.cpp}, option \opt{question_answering}).
+\end{example}
+
+\section{TSTP derivations}\label{sec:lb-tstp}
+
+\begin{definition}[TSTP derivation]
+A \ac{TSTP} derivation is a list of annotated formulas where each derived formula records its inference: rule name, logical status, and parent names.
+\begin{lstlisting}
+fof(f7,plain,( sK0 != mult(sK0,e) ),
+  inference(skolemize,[status(esa),new_symbols(skolem,[sK0])],[f6])).
+\end{lstlisting}
+\end{definition}
+
+The status says what the step preserves:
+\begin{itemize}
+\item \texttt{thm}: the conclusion is a logical consequence of the parents (resolution, superposition, demodulation);
+\item \texttt{esa}: the conclusion is equisatisfiable with the parents but not implied (Skolemization, naming);
+\item \texttt{cth}: the conclusion is the negation of a consequence, used for the negated conjecture.
+\end{itemize}
+
+\begin{example}[Reading Vampire's TSTP proof]
+\texttt{vampire -p tptp group.p} prints the proof of \cref{sec:lb-sup-example} as:
+\begin{lstlisting}
+fof(f4,conjecture,( ! [X0] : (mult(X0,e) = X0)),
+  file('group.p','right_identity')).
+fof(f5,negated_conjecture,( ~ ! [X0] : (mult(X0,e) = X0)),
+  inference(conjecture_negation,[status(cth)],[f4])).
+fof(f13,plain,( (! [X0,X1] : (mult(inv(X0),mult(X0,X1)) = mult(e,X1)))),
+  inference(superposition,[],[f10,f9])).
+\end{lstlisting}
+Input formulas point to the file and name; derived ones name the rule and their parents. Follow the parent links from \texttt{\$false} back to the inputs to read the proof as a tree.
+\end{example}
+
+\section{Proof checking}\label{sec:lb-proof-checking}
+
+A proof is only as trustworthy as its weakest step. Steps with status \texttt{thm} can be checked one at a time: each step is a small problem ``parents imply conclusion'' that another prover can solve. Steps with status \texttt{esa} cannot be checked that way, because the conclusion does not follow from the parents; they need rules for fresh symbols.
+
+\begin{definition}[GDV]
+\ac{GDV} checks a \ac{TSTP} derivation step by step: structural checks (parents exist, the derivation is acyclic) and a semantic check of each \texttt{thm} step by trusted provers, with special handling of \texttt{esa} steps.
+\end{definition}
+
+\begin{invampire}[Proof output and checking]
+\opt{proof} (\sopt{p}): \texttt{on} (default, Vampire's own format), \texttt{tptp} (\ac{TSTP} format), \texttt{off}, \texttt{proofcheck} (each step as a separate \ac{TPTP} problem for an external prover), \texttt{smt2\_proofcheck} and \texttt{smtcheck} (steps as \ac{SMT} obligations), \texttt{property} (statistics about the proof). \acs{TSTP} proofs use the \acs{TPTP} fragment of the input.
+\end{invampire}

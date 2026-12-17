@@ -1,0 +1,343 @@
+\chapter{Choose options by task}\label{ch:key-options}
+\chaptertoc
+\sloppy
+
+This build exposes \VampireOptions{} options. Start with the decision that affects the problem, then check the default and accepted values in \cref{ch:option-reference}.
+
+\section{How options are set}\label{sec:op-how}
+
+\subsection{Syntax}
+Every option has a long name and usually a short one: \optval{saturation_algorithm}{discount} and \soptval{sa}{discount} are the same. The value always follows as a separate word. Boolean options take \texttt{on} or \texttt{off}. Options can also be set in a \ac{TPTP} file with \pIIIcmd{vampire(option, name, value).}
+
+\subsection{Finding an option}
+\pIIIcmd{vampire -{}-show\_options on} lists every option by group; \optval{show_experimental_options}{on} adds the \VampireExperimental{} experimental options. \pIIIcmd{vampire -{}-explain\_option sa} prints one option:
+\begin{lstlisting}
+--saturation_algorithm (-sa)
+	Select the saturation algorithm:
+	 - discount:
+	 - otter:
+	 - limited resource:
+	 - fmb : finite model building for satisfiable problems.
+	 - z3 : pass the preprocessed problem to z3, will terminate if the resulting
+	problem is not ground.
+	default: lrs
+	values: discount,fmb,lrs,otter,z3
+\end{lstlisting}
+
+\subsection{Automatic values}
+Some options default to \texttt{auto} and are resolved once the problem is known (\cls{Options::resolveAwayAutoValues}):
+\begin{itemize}
+\item \optval{question_answering}{auto} becomes \texttt{plain} if the input has a \code{question} and the algorithm is not \ac{FMB}, \texttt{off} otherwise. It is resolved before preprocessing.
+\item \optval{term_ordering}{auto_kbo} becomes \texttt{kbo}, or, when \ac{ALASCA} is on and the problem has arithmetic, \texttt{qkbo}, the \ac{QKBO}, or \texttt{lakbo} for mixed integer-real problems.
+\item \optval{unification_with_abstraction}{auto} becomes \texttt{alasca\_main\_floor} when \ac{ALASCA} is on with arithmetic, \texttt{hol} with fixed-point iteration for higher-order problems, \texttt{off} otherwise.
+\end{itemize}
+
+\subsection{Constraints between options}
+Options declare constraints: a value may only make sense with another option or with a kind of problem. \opt{bad_option} decides what a violation does: \texttt{soft} (default) prints a warning and continues, \texttt{hard} stops with a user error, \texttt{off} is silent. \opt{forced_options} (\texttt{opt1=val1:opt2=val2}) overrides values everywhere, including inside portfolio strategies; \opt{forbidden_options} makes Vampire refuse such values, or skip such strategies in a portfolio.
+
+\subsection{Encoded strategies}\label{sec:op-encode}
+A strategy is written compactly as one string, which is how schedules store their strategies. \optval{encode}{on} prints the string of the current options; \opt{decode} replays one.
+\begin{lstlisting}
+$ vampire --encode on -sa discount -awr 1:4 -t 10 -p off rule.p
+dis+10_4_100
+\end{lstlisting}
+The format (\cls{Options::generateEncodedOptions}) is
+\[
+\underbrace{\texttt{dis}}_{\text{algorithm}}\;
+\underbrace{\texttt{+10}}_{\text{selection}}\texttt{\_}
+\underbrace{\texttt{4}}_{\text{age:weight}}\texttt{\_}
+\underbrace{\texttt{opt=val:\dots}}_{\text{non-default options}}\texttt{\_}
+\underbrace{\texttt{100}}_{\text{time, deciseconds}}
+\]
+The algorithm is \texttt{lrs}, \texttt{dis}, \texttt{ott} or \texttt{fmb}. The selection carries its sign. The age part of the ratio is left out when it is 1, so \texttt{4} means \texttt{1:4} and \texttt{32} means \texttt{1:32}. Options use their short names. The middle part is absent when every other option has its default, as here. \pIIIcmd{vampire -{}-decode dis+10\_4\_100 rule.p} runs exactly this strategy. An empty \opt{decode} argument is rejected as a user error.
+
+\section{Input and output}\label{sec:op-io}
+Reference: \cref{sec:op-ref-input,sec:op-ref-output}.
+
+\subsection{Input}
+\opt{input_syntax} (\texttt{auto}) chooses the parser, \opt{include} adds a directory for \ac{TPTP} includes (\cref{sec:op-tptp}). \opt{distinct_group_expansion_limit} (140) expands a \texttt{\$distinct} group of at most that many constants into pairwise disequalities; larger groups are handled natively. \opt{guess_the_goal} marks some input as the goal when there is none, which helps goal-directed heuristics on \ac{SMTLIB} problems.
+
+\subsection{What is printed}
+\opt{output_mode} (\texttt{szs}) chooses the frame: \texttt{szs} prints status lines of the \ac{SZS}, \texttt{vampire} the same without the \acs{SZS} prefixes, \texttt{smtcomp} only \texttt{sat}/\texttt{unsat}/\texttt{unknown}, \texttt{ucore} an unsat core, \texttt{spider} a status line for the developers' test system.
+
+\opt{proof} (\texttt{on}) chooses the proof format:
+\begin{itemize}
+\item \texttt{on}: Vampire's native format, one numbered line per step (\cref{sec:op-task-prove}).
+\item \texttt{tptp}: \ac{TSTP} format, \code{fof(f5,plain,(...),inference(rule,[status],[parents]))}, readable by \acs{TPTP} proof checkers. It uses the \ac{TPTP} language of the input (\code{fof} for untyped problems, \code{tff} or \code{thf} otherwise).
+\item \texttt{proofcheck}: every inference as a separate small \ac{TPTP} problem for an external prover to check.
+\item \texttt{smtcheck}, \texttt{smt2\_proofcheck}: ground \ac{SMTLIB} scripts for checking with an \ac{SMT} solver.
+\item \texttt{property}: statistics about the proof, for developers.
+\item \texttt{off}: no proof.
+\end{itemize}
+A known problem: native \ac{SAT} derivation lines can leak into the \texttt{smtcheck} and \texttt{property} outputs.
+
+\opt{proof_extra} (\texttt{off}, \texttt{free}, \texttt{full}) adds detail to proof steps, such as the substitution used. \opt{print_clausifier_premises} shows how each clause was derived from the input. \opt{print_proofs_to_file} writes the proof to a file (portfolio mode only). \opt{statistics} (\texttt{brief}, \texttt{full}, \texttt{none}) controls the block at the end. For finite models, \opt{replace_domain_elements} prints input constants instead of domain elements where possible.
+
+\section{Modes and portfolio}\label{sec:op-modes}
+Reference: \cref{sec:op-ref-global,sec:op-ref-portfolio}.
+
+\opt{mode} decides what Vampire does with the problem.
+\begin{center}\small
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+\textbf{Value} & \textbf{What it does} \\
+\midrule
+\texttt{vampire} (default) & One strategy, set by the other options. The mode for experiments and debugging. \\
+\texttt{portfolio} & Runs the schedule named by \opt{schedule}, one strategy after another, in child processes. \\
+\texttt{casc} & \texttt{portfolio} with the \ac{CASC} presets: schedule \texttt{casc} (or \texttt{casc\_sat} with \optval{intent}{sat}), \ac{SZS} output, \ac{TPTP} proofs, missing options ignored with a warning. \\
+\texttt{smtcomp} & \texttt{portfolio} with \ac{SMTCOMP} presets: schedule \texttt{smtcomp}, all cores, output \texttt{sat}/\texttt{unsat}/\texttt{unknown}, no proof, normalised input. \\
+\texttt{clausify}, \texttt{tclausify} & Print the clauses (\cref{sec:op-task-transform}). \\
+\texttt{preprocess}, \texttt{preprocess2}, \texttt{tpreprocess} & Print the preprocessed problem. \\
+\texttt{output}, \texttt{profile} & Print the parsed problem, or its category. \\
+\texttt{model\_check} & Check a finite model given in the input. \\
+\texttt{spider} & Run for the developers' test infrastructure with a machine-readable result. \\
+\texttt{consequence\_elimination} & Unmaintained: remove axioms that follow from others. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\opt{schedule} (\texttt{casc}) chooses the schedule: \texttt{casc} and \texttt{casc\_sat} (the latest competition versions, with \texttt{casc\_2024}, \texttt{casc\_2025} and the \texttt{\_sat} variants kept), \texttt{smtcomp}, \texttt{snake\_tptp\_uns} and \texttt{snake\_tptp\_sat}, the induction schedules (\texttt{induction}, \texttt{struct\_induction}, \texttt{struct\_induction\_tip} for \ac{TIP}, \texttt{integer\_induction}, \texttt{intind\_oeis} for \ac{OEIS}), the old \ac{LTB} schedules, and \texttt{file}, which reads one encoded strategy per line from \opt{schedule_file}.
+
+\opt{cores} (1) sets how many strategies run in parallel; 0 means all cores. \opt{slowness} (1) multiplies every slice. When the schedule is exhausted before the time limit, it restarts with doubled limits; \opt{shuffle_on_schedule_repeats} (on) then also shuffles the input so the repeats differ. \opt{randomize_seed_for_portfolio_workers} (on) gives each child its own random seed.
+
+\opt{intent} (\texttt{unsat}, \texttt{sat}) only matters in \texttt{casc} mode, where \texttt{sat} selects the satisfiability schedule.
+
+\section{Limits}\label{sec:op-limits-opts}
+Reference: \cref{sec:op-ref-global,sec:op-ref-lrs-specific}.
+
+\begin{keypoint}[the unit of the time limit]
+\opt{time_limit} (\sopt{t}) reads a number with an optional suffix: \texttt{d} deciseconds, \texttt{s} seconds, \texttt{m} minutes, \texttt{h} hours, \texttt{D} days; no suffix means seconds. The default \texttt{600d} is therefore 60 seconds, not 600 days. 0 means no limit.
+\end{keypoint}
+
+\opt{instruction_limit} (\sopt{i}, in millions, 0 = none) bounds the work done instead of the wall clock, which makes runs reproducible across machines. It needs Linux performance counters. \opt{memory_limit} (\sopt{m}, megabytes) defaults to 131072 in Release builds. \opt{activation_limit} (\sopt{al}) stops after that many given clauses: it is the most reproducible bound, and the right one for differential testing on a machine without performance counters. \opt{parsing_does_not_count} extends the instruction limit by the instructions spent parsing.
+
+\section{Preprocessing and clausification}\label{sec:op-prepro}
+Reference: \cref{sec:op-ref-preprocessing}. Theory: \cref{ch:normal}; implementation: \cref{ch:preprocessing}.
+
+\subsection{Clausification}
+\opt{newcnf} (off) selects the clausifier. Off is the classical pipeline: \ac{ENNF}, naming, Skolemisation, distribution. On is \kw{NewCNF}, which clausifies in one pass and handles \ac{FOOL} constructs natively. The old clausifier serves as a differential oracle for \opt{newcnf} on problems with Boolean \code{let}.
+
+\opt{naming} (\sopt{nm}, 8) controls definitional clausification: a subformula is replaced by a fresh predicate when clausifying it directly would produce more than this many clauses. 0 turns naming off, which can blow up the clause set exponentially. \opt{inline_let} (on) expands \texttt{\$let} bindings before clausification.
+
+\subsection{Simplifying the clause set}
+\begin{itemize}
+\item \opt{unused_predicate_definition_removal} (on): removes a definition $p(\bar x) \Leftrightarrow F$ whose predicate is used only once or with one polarity; pure predicates disappear.
+\item \opt{function_definition_elimination} (\sopt{fde}, \texttt{all}): unit clauses $f(\bar x) = t$ that define $f$ are used to remove $f$ everywhere. \texttt{unused} removes only unused definitions.
+\item \opt{predicate_elimination} (\sopt{pel}, off): resolves away predicates that occur at most once per clause (Khasidashvili and Korovin), if the clause count stays below \opt{predicate_elimination_total_limit}.
+\item \opt{blocked_clause_elimination} (\sopt{bce}, off): removes blocked clauses, which is called \ac{BCE}; this preserves satisfiability, not equivalence.
+\item \opt{equality_resolution_with_deletion} (on): removes literals $x \neq t$ by substituting $t$ for $x$.
+\item \opt{general_splitting} (\sopt{gsp}, off): splits a clause $C[\bar x] \lor D[\bar y]$ into two clauses linked by a fresh predicate over the shared variables, to reduce the number of variables per clause.
+\item \opt{equality_proxy} (\sopt{ep}, off): replaces equality by a fresh predicate $E$ with the chosen axioms (\texttt{R} reflexivity, \texttt{S} symmetry, \texttt{T} transitivity, \texttt{C} congruence). Without all of them the transformation is incomplete.
+\item \opt{inequality_splitting} (\sopt{ins}, 0): replaces large ground disequalities by fresh predicates.
+\item \opt{theory_flattening} (off): separates theory and non-theory parts of clauses.
+\item \opt{twee_goal_transformation} (experimental): adds definitions for ground subterms of the goal, a goal-directed idea from the Twee prover.
+\end{itemize}
+
+\subsection{Goal direction and noise}
+\opt{sos} (off, \texttt{on}, \texttt{theory}, \code{type_classes}) is the set-of-support strategy: the selected clauses (by default the axioms) are put among active clauses without inferences between them, so every inference involves the goal side. It is incomplete. \opt{normalize}, \opt{shuffle_input}, \opt{random_polarities} and \opt{randomized_preprocessing} reorder or perturb the input; portfolios use them to make repeated strategies behave differently, and \texttt{smtcomp} mode normalises so that results do not depend on input order.
+
+\section{SInE axiom selection}\label{sec:op-sine}
+Reference: \cref{sec:op-ref-preprocessing}. \ac{SInE} is the standard answer to large theories, where thousands of axioms are irrelevant to the goal.
+
+\begin{definition}[SInE trigger relation]
+A symbol $s$ \kw{triggers} an axiom $A$ if $s$ occurs in $A$ and $s$ is among the least general symbols of $A$, where the generality of a symbol is the number of axioms it occurs in. Starting from the goal's symbols, \ac{SInE} selects every axiom triggered by a selected symbol, adds that axiom's symbols, and repeats.
+\end{definition}
+
+\opt{sine_selection} (\sopt{ss}, off) turns it on. \opt{sine_tolerance} (\sopt{st}, 1) relaxes ``least general'': a symbol triggers an axiom if its generality is at most $t$ times that of the least general symbol in the axiom; higher values select more axioms. \opt{sine_depth} (\sopt{sd}, 0 = unlimited) bounds the number of iterations. \opt{sine_generality_threshold} (\sopt{sgt}) makes rare symbols always trigger. \opt{sine_affinity_threshold} (\sopt{ssat}) sets what counts as the goal side.
+
+Dropping axioms keeps proofs sound but can lose the one axiom a proof needs, so \ac{SInE} is a heuristic. Its levels can also be used without dropping anything: \opt{sine_to_age} makes distant axioms enter the search later, \opt{sine_level_split_queue} gives them a separate selection queue, \opt{sine_to_pred_levels} turns levels into a predicate ordering.
+
+\section{Saturation algorithm}\label{sec:op-sa}
+Reference: \cref{sec:op-ref-saturation,sec:op-ref-lrs-specific}. Theory: \cref{ch:superposition}; implementation: \cref{ch:saturation-impl}.
+
+\opt{saturation_algorithm} (\sopt{sa}) selects the main loop:
+\begin{itemize}
+\item \texttt{lrs} (default): the \ac{LRS}. Like Otter, but it estimates how many clauses it can still process before the limit and deletes passive clauses that are too heavy or too young to be reached. This makes it strong under a time limit and incomplete.
+\item \texttt{otter}: active and passive clauses both take part in simplification.
+\item \texttt{discount}: only active clauses simplify; passive clauses are simplified when selected. Cheaper per step.
+\item \texttt{fmb}: finite model building instead of saturation (\cref{sec:op-fmb}).
+\item \texttt{z3}: give a ground problem to Z3.
+\end{itemize}
+
+\ac{LRS} parameters: \opt{lrs_first_time_check} (5, percent of the time limit at which the first estimate is made), \opt{lrs_estimate_correction_coef} (1; below 1 is more aggressive), \opt{lrs_weight_limit_only}, \opt{lrs_retroactive_deletes}, \opt{lrs_preemptive_deletes}. \opt{simulated_time_limit} and \opt{simulated_instruction_limit} make \ac{LRS} plan for a limit other than the real one; portfolio strategies use this. \opt{lrs_save_trace_file} and \opt{lrs_load_trace_file} record and replay the \ac{LRS} decisions so a lucky run can be reproduced.
+
+\section{Clause selection}\label{sec:op-cs}
+Reference: \cref{sec:op-ref-saturation}. Theory and implementation: \cref{ch:saturation-impl}.
+
+The given-clause loop must choose which passive clause to process next. The choice does not affect soundness or completeness, as long as every clause is eventually chosen (\kw{fairness}), but it decides whether a proof is found in time.
+
+\opt{age_weight_ratio} (\sopt{awr}, \texttt{1:1}) alternates two queues: by age (oldest first, which guarantees fairness) and by weight (smallest first, which finds short proofs). \texttt{1:4} takes one clause by age for every four by weight. Either side may be 0, not both.
+
+\opt{nongoal_weight_coefficient} (\sopt{nwc}, 10) multiplies the weight of clauses that do not descend from the goal, making goal-related clauses preferred. \opt{nongoal_weight_affinity_threshold} decides what counts as goal.
+
+Split queues refine this. Each one divides the passive clauses by a feature and picks from the parts by weighted round robin; the companion options ending in \texttt{\_cutoffs} and \texttt{\_ratios} define the parts.
+\begin{itemize}
+\item \opt{theory_split_queue}: by the share of theory reasoning in the clause's derivation.
+\item \opt{avatar_split_queue}: by the size of the clause's \ac{AVATAR} split set.
+\item \opt{positive_literal_split_queue}: by the number of positive literals.
+\item \opt{sine_level_split_queue}: by the \ac{SInE} level of the clause.
+\item \opt{ho_split_queue}: by the amount of higher-order features.
+\end{itemize}
+Smaller knobs: \opt{increased_numeral_weight} weighs large numerals more; \opt{nonliterals_in_clause_weight} adds the split history to the weight; \opt{random_awr} picks the queue at random in the given ratio; \opt{manual_cs} lets a person choose the given clauses by hand.
+
+\section{Literal selection}\label{sec:op-ls}
+Reference: \cref{sec:op-ref-saturation}. Theory: \cref{ch:resolution,ch:superposition}.
+
+\begin{definition}[selection function]
+A \kwdef{selection function} marks some negative literals of a clause as selected. Inferences are then only done on selected literals, or on maximal literals if none is selected. Completeness is preserved when the selected literals are negative or maximal.
+\end{definition}
+
+\opt{selection} (\sopt{s}, 10) chooses the function by number:
+\begin{center}\small
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+\textbf{Value} & \textbf{Rule (applied in order until one literal is left)} \\
+\midrule
+0 & Total: select every literal. \\
+1 & Maximal: all maximal literals. \\
+2 & Coloured first, maximal size, then lexicographic. \\
+3 & Coloured first, no positive equality, fewest top-level variables, fewest distinct variables, then lexicographic. \\
+4 & Coloured first, no positive equality, fewest top-level variables, fewest variables, maximal size, then lexicographic. \\
+10 & Coloured first, negative equality, maximal size, negative, then lexicographic (default). \\
+11 & Lookahead: select the literal with the fewest inference partners in the current active set. \\
+666 & Random. \\
+1002, 1003, 1004, 1010, 1011, 1666 & Incomplete versions of 2, 3, 4, 10, 11, 666: they may select a literal that is not maximal. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+A negative value reverses polarity for non-equality literals: negative literals are treated as positive and vice versa. Values 2, 3, 4, 10 and 11 are complete because they choose among maximal literals. The incomplete ones are often stronger in practice; portfolios use them a lot (the strategy \texttt{lrs+1011\_32\_\dots} above uses 1011). \opt{lookahaed_delay} (spelled this way) postpones lookahead selection for a number of selections.
+
+\section{Term ordering and precedence}\label{sec:op-order}
+Reference: \cref{sec:op-ref-saturation}. Theory: \cref{ch:equality}.
+
+\opt{term_ordering} (\sopt{to}, \texttt{auto\_kbo}) chooses the simplification ordering that orients equations and decides which literals are maximal. \texttt{kbo} is the \ac{KBO}, \texttt{lpo} the \ac{LPO}, \texttt{qkbo} and \texttt{lakbo} serve \ac{ALASCA} arithmetic, and \texttt{auto\_kbo} is resolved as in \cref{sec:op-how}. The option text says \ac{ALASCA} is ``on by default''; in this build \opt{abstracting_linear_arithmetic_superposition_calculus} defaults to off, so \texttt{auto\_kbo} gives plain \texttt{kbo} unless \ac{ALASCA} is switched on.
+
+\opt{symbol_precedence} (\sopt{sp}, \texttt{frequency}) builds the symbol precedence that both orderings use: \texttt{frequency} makes rare symbols large; \texttt{arity}, \texttt{reverse\_arity}, \texttt{occurrence}, \texttt{reverse\_occurrence} (puts Skolem functions and names at the bottom), \texttt{unary\_first}, \texttt{const\_max}, \texttt{const\_min} and their variants follow other rules, several taken from the E prover. \opt{introduced_symbol_precedence} puts symbols introduced during the search at the top (default) or bottom.
+
+\ac{KBO} also needs symbol weights: \opt{kbo_weight_scheme} (experimental, \texttt{const}) or a file given with \opt{function_weights}. \opt{function_precedence}, \opt{predicate_precedence} and \opt{type_con_precedence} read a precedence from a file. \opt{literal_comparison_mode} (\texttt{standard}) decides how literals with different predicates compare; \texttt{reverse} makes the calculus incomplete. \opt{literal_maximality_aftercheck} re-checks maximality after unification. \opt{show_ordering} prints the precedence and weights in use.
+
+\section{Generating inference rules}\label{sec:op-infer}
+Reference: \cref{sec:op-ref-inferences}. Theory: \cref{ch:resolution,ch:superposition}; implementation: \cref{ch:inferences}.
+
+\begin{itemize}
+\item \opt{superposition} (\sopt{sup}, on) and \opt{binary_resolution} (\sopt{br}, on): the core rules. Turning either off makes the calculus incomplete for the problems that need it.
+\item \opt{superposition_from_variables} (\sopt{sfv}, on): allows superposition from an equation whose larger side is a variable; needed for completeness.
+\item \opt{simultaneous_superposition} (\sopt{sims}, on): rewrites every occurrence of the term in the target clause, not only the one in the target literal.
+\item \opt{unit_resulting_resolution} (\sopt{urr}, off): \ac{URR}; \texttt{ec\_only} only derives empty clauses, \texttt{on} and \texttt{full} derive units too.
+\item \opt{extensionality_resolution} (\sopt{er}, off): a rule for extensionality axioms such as set or array extensionality, which otherwise generate many useless inferences. \texttt{filter} recognises them by shape, \texttt{known} only the standard ones.
+\item \opt{fool_paramodulation} (\sopt{foolp}, off): replaces a Boolean subterm $s$ by \texttt{\$true} and adds $s = \texttt{\$false}$, for \ac{FOOL} reasoning.
+\item \opt{function_definition_introduction} (\sopt{fdi}, 0): introduces names for frequent compound terms during the search.
+\end{itemize}
+
+\section{Simplification and redundancy}\label{sec:op-simp}
+Reference: \cref{sec:op-ref-inferences}. Theory: \cref{ch:simplification}.
+
+\begin{keypoint}[forward and backward]
+\emph{Forward} simplification simplifies a new clause using the clauses already kept. \emph{Backward} simplification simplifies the kept clauses using the new one. Forward is cheap and always worth it; backward is expensive and its defaults are more conservative.
+\end{keypoint}
+
+\begin{itemize}
+\item \opt{forward_demodulation} (\sopt{fd}, \texttt{all}) and \opt{backward_demodulation} (\sopt{bd}, \texttt{off}): rewriting by unit equalities oriented by the ordering. \texttt{preordered} uses only equations already oriented ($s \succ t$) without checking instances.
+\item \opt{demodulation_redundancy_check} (\sopt{drc}, \texttt{encompass}): some demodulations make the result non-redundant and break completeness; \texttt{ordering} checks and skips them, \texttt{encompass} uses encompassment demodulation (Duarte and Korovin, \ac{IJCAR} 2022), \texttt{off} skips the check and is incomplete.
+\item \opt{forward_demodulation_term_ordering_diagrams} (\sopt{fdtod}, on): precompiles the ordering checks of each rewrite rule into a \ac{TOD}.
+\item \opt{forward_subsumption} (\sopt{fs}, on), \opt{forward_subsumption_resolution} (\sopt{fsr}, on), \opt{backward_subsumption} (\sopt{bs}, off), \opt{backward_subsumption_resolution} (\sopt{bsr}, off): subsumption deletes a clause that an existing one generalises; subsumption resolution deletes one literal.
+\item \opt{forward_subsumption_demodulation} and \opt{backward_subsumption_demodulation} (off): demodulation with a non-unit equation whose other literals are subsumed by the target clause.
+\item \opt{condensation} (\sopt{cond}, off): replaces a clause by a smaller instance of itself that subsumes it.
+\item \opt{global_subsumption} (\sopt{gs}, off): keeps a \ac{SAT} solver over ground instances of the generated clauses and removes literals whose deletion the ground abstraction justifies.
+\item \opt{inner_rewriting} (\sopt{irw}), \opt{subsumption_equality_resolution} (\sopt{ser}), \opt{equational_tautology_removal} (\sopt{etr}, by congruence closure), \opt{forward_ground_joinability} (\sopt{fgj}), \opt{forward_literal_rewriting} (\sopt{flr}, incomplete): further simplifications, all off.
+\item \opt{partial_redundancy_check} (\sopt{prc}, off) and its three variants skip generating inferences on clause instances already simplified.
+\end{itemize}
+
+\section{AVATAR}\label{sec:op-avatar}
+Reference: \cref{sec:op-ref-avatar,sec:op-ref-sat-solving}. Implementation: \cref{ch:avatar}.
+
+\ac{AVATAR} splits clauses into variable-disjoint components and lets a \ac{SAT} solver choose which components hold. \opt{avatar} (\sopt{av}, on) turns it on. The options that matter:
+\begin{itemize}
+\item \opt{sat_solver} (\sopt{sas}, \texttt{minisat}): the \ac{SAT} solver, \texttt{minisat}, \texttt{cadical} or \texttt{z3}. With \texttt{z3} the solver understands theories, so \ac{AVATAR} can reason modulo arithmetic; \opt{sat_fallback_for_smt} keeps a \ac{SAT} solver as backup when Z3 answers unknown.
+\item \opt{avatar_congruence_closure} (\sopt{acc}, off): adds a congruence closure decision procedure so the \ac{SAT} model also respects equality between ground components.
+\item \opt{avatar_minimize_model} (\sopt{amm}, on): turns component assignments that do not matter into don't-cares, so fewer components are asserted.
+\item \opt{avatar_nonsplittable_components} (\sopt{anc}, \texttt{known}): learns \ac{SAT} clauses also from clauses that cannot be split.
+\item \opt{avatar_add_complementary} (\sopt{aac}, \texttt{ground}): adds the complement of ground components.
+\item \opt{avatar_delete_deactivated} (\sopt{add}, \texttt{large}): deletes clauses of deactivated components instead of freezing them.
+\item \opt{avatar_literal_polarity_advice} (\sopt{alpa}): forces the \ac{SAT} solver's initial polarity for component variables.
+\item \opt{avatar_turn_off_time_frac} (\sopt{atotf}, 1): stops splitting after this fraction of the time.
+\item \opt{split_at_activation} (\sopt{sac}, off): splits when a clause is activated rather than when it is processed.
+\item \opt{cleave_nonsplittables} (\sopt{cn}, off): tries single-literal strengthenings, which can produce finite saturations.
+\end{itemize}
+
+\section{Theory reasoning}\label{sec:op-theory}
+Reference: \cref{sec:op-ref-theories}. Theory: \cref{ch:extensions}; implementation: \cref{ch:theories}.
+
+\subsection{Axioms and evaluation}
+\opt{theory_axioms} (\sopt{tha}, \texttt{on}) adds axioms for the interpreted symbols that occur, such as commutativity and associativity of $+$ and the order axioms seen in the \code{tha_...} steps of the proof in \cref{sec:op-task-refute}; \texttt{some} adds a cheaper subset. \opt{evaluation} (\sopt{ev}, \texttt{simple}) evaluates ground interpreted terms; \texttt{cautious} and \texttt{force} normalise more. \opt{normalize_inequalities}, \opt{push_unary_minus}, \opt{use_ac_eval}, \opt{cancellation}, \opt{arithmetic_subterm_generalizations} and \opt{gaussian_variable_elimination} are simplification rules from the paper ``Making Theory Reasoning Simpler''.
+
+\subsection{Unification with abstraction}
+Plain unification fails on $p(1)$ against $p(a+2)$. \ac{UWA} (\opt{unification_with_abstraction}, \sopt{uwa}) instead succeeds and adds the constraint $1 \neq a+2$ to the conclusion, to be refuted by theory reasoning. The value says when to abstract: \texttt{interpreted\_only}, \texttt{one\_side\_interpreted}, \texttt{one\_side\_constant}, \texttt{all}, \texttt{ground}, \texttt{func\_ext}, the \texttt{alasca\_*} variants and \texttt{hol}; \texttt{auto} is resolved per problem (\cref{sec:op-how}). \ac{UWA} breaks the completeness check (\cref{sec:op-limits}).
+
+\subsection{Theory instantiation}
+\opt{theory_instantiation} (\sopt{thi}, off) finds, for a clause $T[\bar x] \lor C[\bar x]$ whose part $T$ is pure theory, values $\bar t$ that make $T$ false, using Z3, and derives $C[\bar t]$. Variants: \texttt{all}, \texttt{strong}, \texttt{neg\_eq}, \texttt{overlap}, \texttt{full}, \texttt{new}. \opt{instantiation} is an older heuristic instantiation that rarely pays off.
+
+\subsection{ALASCA}
+\opt{abstracting_linear_arithmetic_superposition_calculus} (\sopt{alasca}, off) switches from axioms to the \ac{ALASCA} calculus for linear arithmetic with uninterpreted functions (paper ``ALASCA: Reasoning in Quantified Linear Arithmetic'', 2023). It brings its own orderings and unification modes. \opt{virtual_integer_real_arithmetic_substitution} (\sopt{viras}, on) enables \ac{VIRAS} quantifier elimination inside it, published at \ac{LPAR} 2024.
+
+\subsection{Datatypes}
+\opt{term_algebra_rules} (\sopt{tar}, on) adds rules for constructor distinctness and injectivity. \opt{term_algebra_acyclicity} (\sopt{tac}, off) enforces that a term is never a proper subterm of itself: \texttt{axiom} adds a subterm relation, \texttt{rule} uses a dedicated rule, \texttt{light} a cheaper check; \texttt{off} is sound and incomplete. \opt{term_algebra_exhaustiveness_axiom} (on) says every value is built by a constructor.
+
+\section{Induction}\label{sec:op-ind}
+Reference: \cref{sec:op-ref-induction}. Implementation: \cref{ch:theories}.
+
+\opt{induction} (\sopt{ind}, \texttt{none}) turns on \texttt{struct} (datatypes), \texttt{int} (integers) or \texttt{both}. Induction is applied as an inference: when a suitable literal $\neg L[t]$ appears, Vampire adds the clauses of an induction axiom for $L[x]$ and resolves them with the literal (step 12 in \cref{sec:op-task-induction}).
+
+\begin{itemize}
+\item Which literals: \opt{induction_neg_only} (on, negative literals only), \opt{induction_unit_only} (on, unit clauses only), \opt{non_unit_induction}, \opt{induction_goal_clauses_only}, \opt{induction_ground_only} (on).
+\item Which terms: \opt{induction_on_complex_terms} (off: constants only), \opt{induction_skolem_only}, \opt{induction_on_active_occurrences}.
+\item Which axiom: \opt{structural_induction_kind} (\sopt{sik}, \texttt{one}, also \texttt{two}, \texttt{three}, \texttt{recursion}, \texttt{all}) and \opt{int_induction_kind} (\sopt{iik}); \opt{int_induction_interval} (finite and infinite intervals) and the three \texttt{int\_induction\_strictness\_*} filters.
+\item Strength: \opt{induction_gen} (generalise over occurrences, bounded by \opt{max_induction_gen_subset_size}), \opt{induction_strengthen_hypothesis}, \opt{induction_max_depth} (0 = unlimited nesting of inductions).
+\end{itemize}
+\opt{show_induction} prints every induction step. The portfolio has dedicated induction schedules (\cref{sec:op-modes}).
+
+\section{Higher-order logic}\label{sec:op-hol}
+Reference: \cref{sec:op-ref-higher-order}. Implementation: \cref{ch:hol}.
+
+\begin{itemize}
+\item Expand a lambda definition with \optval{hol_fo_definitions}{on} (\cref{sec:hol-expand}).
+\item Adjust clause weights with \opt{hol_fo_weight}. For type-class problems, compare \opt{type_guard_selection} and \optval{sos}{type_classes} (\cref{sec:hol-guards}).
+\item \opt{cnf_on_the_fly} (\sopt{cnfonf}, \texttt{eager}): higher-order formulas can hide Boolean structure inside terms; this decides whether it is clausified eagerly or lazily during the search (\texttt{lazy\_gen}, \texttt{lazy\_simp}, \dots).
+\item \opt{hol_unif_depth} (\sopt{hud}, 2) and \opt{hol_unif_max_weight} (1000): bounds on higher-order unification; what is left becomes constraints.
+\item \opt{func_ext} (\sopt{fe}, off, \texttt{axiom}, \texttt{abstraction}): how functional extensionality is handled; \opt{pos_ext} adds positive extensionality.
+\item \opt{complex_bool_reasoning} (\sopt{cbe}, on): primitive instantiation (guessing the shape of predicate variables, set by \opt{prim_inst_set}) and elimination of Leibniz equality.
+\item \opt{choice_ax}, \opt{choice_reasoning}: Hilbert's choice operator.
+\item \opt{cases}, \opt{cases_simp}, \opt{bool_eq_trick}, \opt{iff_xor_rewriter}, \opt{new_taut_del}: Boolean handling.
+\item \opt{injectivity}, \opt{heur_inst}: heuristics.
+\item \opt{pretty_hol_printing} (\texttt{pretty}): how terms are printed.
+\end{itemize}
+Higher-order inferences assume every literal is an equality, so \optval{question_answering}{plain}, whose answer literals are not equalities, is skipped with a warning on higher-order input.
+
+\section{Finite model building}\label{sec:op-fmb}
+Reference: \cref{sec:op-ref-finite-model-building}. Theory: \cref{ch:models}; implementation: \cref{ch:fmb}.
+
+\optval{saturation_algorithm}{fmb} replaces saturation with \ac{MACE}-style model search: flatten the clauses, fix a domain size per sort, ground everything over the domain, and ask a \ac{SAT} solver (\opt{sat_solver}). Sizes grow from \opt{fmb_start_size} (1).
+\begin{itemize}
+\item \opt{fmb_enumeration_strategy} (\sopt{fmbes}, \texttt{sbeam}): how size vectors for several sorts are enumerated. Only \texttt{smt} and \texttt{contour} are complete and can answer unsatisfiable.
+\item \opt{fmb_adjust_sorts} (\sopt{fmbas}, \texttt{group}): uses monotonicity of sorts to merge or expand them.
+\item \opt{fmb_detect_sort_bounds} (\sopt{fmbdsb}, off): runs a short saturation to find upper bounds on sort sizes (for example from injective functions), within \opt{fmb_detect_sort_bounds_time_limit}.
+\item \opt{fmb_symmetry_ratio} and \opt{fmb_symmetry_symbol_order}: symmetry breaking, so isomorphic models are not searched twice.
+\item \opt{fmb_size_weight_ratio}, \opt{fmb_keep_sbeam_generators}, \opt{fmb_use_simplifying_solver}: enumeration and solver details.
+\end{itemize}
+\opt{show_fmb_sort_info} prints the inferred sorts.
+
+\section{Question answering}\label{sec:op-qa}
+Reference: \cref{sec:op-ref-other}.
+
+\opt{question_answering} (\sopt{qa}, \texttt{auto}) has three real values. \texttt{plain} adds answer literals and reports answers, including disjunctive answers (``$a$ or $b$''). \texttt{synthesis} builds a program from the proof, with conditionals from case splits. \texttt{off} disables it. \opt{question_answering_avoid_these} lists answers to reject (for example trivial ones), and \opt{question_answering_ground_only} accepts only ground answers.
+
+\section{Debugging and development}\label{sec:op-dev}
+Reference: \cref{sec:op-ref-development}. Implementation: \cref{ch:testing}.
+
+\begin{itemize}
+\item Tracing the search: \opt{show_active}, \opt{show_new}, \opt{show_passive}, \opt{show_reductions}, \opt{show_splitting}, \opt{show_everything}. Tracing preprocessing: \opt{show_preprocessing}, \opt{show_skolemisations}, \opt{show_definitions}, \opt{show_symbol_elimination}, \opt{show_theory_axioms}, \opt{show_fool}.
+\item Reproducing a run: \opt{random_seed} (1; 0 draws a fresh seed), \opt{encode}/\opt{decode}, \opt{activation_limit}, \ac{LRS} trace files.
+\item Exporting sub-problems: \opt{export_avatar} and \opt{export_thi} write the \ac{SAT} and \ac{SMT} problems of \ac{AVATAR} and of theory instantiation in \ac{SMTLIB}; \opt{show_z3} prints what is sent to Z3.
+\item Crashes: \opt{traceback} decodes a backtrace into function names.
+\item Build-dependent options: \opt{time_statistics} and \opt{time_statistics_focus} exist only in builds with time profiling, \opt{trace_bwd} and \opt{trace_fwd} only with clause tracing (\cref{sec:op-ref-howto}).
+\end{itemize}

@@ -1,0 +1,47 @@
+% \DefAcr{key}{SHORT}{Long form}{One-line explanation, may be empty}
+% \ac{key}: first use in each section prints "Long form (SHORT)", later uses print SHORT.
+% Every SHORT form links to its glossary entry. \acp is the plural, \acs short only, \acl long only.
+\makeatletter
+\newcommand{\acr@list}{}
+\newcommand{\DefAcr}[4]{%
+  \@ifundefined{acr@s@#1}{%
+    \expandafter\gdef\csname acr@s@#1\endcsname{#2}%
+    \expandafter\gdef\csname acr@l@#1\endcsname{#3}%
+    \expandafter\gdef\csname acr@x@#1\endcsname{#4}%
+    \g@addto@macro\acr@list{\do{#1}}%
+  }{}}
+% Every acronym used is recorded in the .aux file; the glossary lists only those.
+\newcommand{\acr@seen}[1]{\expandafter\gdef\csname acr@seen@#1\endcsname{}}
+% Written on every use: tabularx disables \write during its trial passes, so a
+% once-only flag would lose acronyms first seen inside a tabularx.
+\newcommand{\acr@noteuse}[1]{\immediate\write\@auxout{\string\acr@seen{#1}}}
+\newcommand{\acr@check}[2]{\@ifundefined{acr@s@#1}{\textbf{\textcolor{red}{??#1??}}\PackageWarning{guide}{Undefined acronym `#1'}}{\acr@noteuse{#1}#2}}
+\newcommand{\acr@short}[1]{\hyperlink{acr:#1}{\textcolor{cAcr}{\csname acr@s@#1\endcsname}}}
+\newcommand{\acr@mark}[1]{\expandafter\gdef\csname acr@used@#1\endcsname{}\index{\csname acr@s@#1\endcsname}}
+\newcommand{\ac}[1]{\acr@check{#1}{\@ifundefined{acr@used@#1}{\csname acr@l@#1\endcsname{} (\acr@short{#1})\acr@mark{#1}}{\acr@short{#1}}}}
+\newcommand{\acp}[1]{\acr@check{#1}{\@ifundefined{acr@used@#1}{\csname acr@l@#1\endcsname s (\acr@short{#1}s)\acr@mark{#1}}{\acr@short{#1}s}}}
+\newcommand{\acs}[1]{\acr@check{#1}{\acr@short{#1}}}
+\newcommand{\acl}[1]{\acr@check{#1}{\csname acr@l@#1\endcsname}}
+\newcommand{\acf}[1]{\acr@check{#1}{\csname acr@l@#1\endcsname{} (\acr@short{#1})\acr@mark{#1}}}
+\newcommand{\acresetall}{\def\do##1{\expandafter\global\expandafter\let\csname acr@used@##1\endcsname\relax}\acr@list}
+\newif\ifacr@any
+\newcommand{\printglossary}{%
+  \global\acr@anyfalse
+  \def\do##1{\@ifundefined{acr@seen@##1}{}{\global\acr@anytrue}}\acr@list
+  \ifacr@any
+  \begin{description}[style=nextline,leftmargin=2em,itemsep=3pt]
+  \def\do##1{\@ifundefined{acr@seen@##1}{}{\item[\hypertarget{acr:##1}{\textcolor{cAcr}{\csname acr@s@##1\endcsname}}] \textbf{\csname acr@l@##1\endcsname}.%
+     \expandafter\ifx\csname acr@x@##1\endcsname\@empty\else\ \csname acr@x@##1\endcsname\fi}}%
+  \acr@list
+  \end{description}
+  \else\par(Run LaTeX again to fill the glossary.)\par\fi}
+\makeatother
+\AddToHook{cmd/chapter/before}{\acresetall}
+\AddToHook{cmd/section/before}{\acresetall}
+% tabularx typesets its body several times to fit the columns. Undo the acronym
+% "used" marks after each trial pass, so the final pass still spells out first uses.
+\makeatletter
+\newcommand{\acr@saveused}{\gdef\acr@saved{}\def\do##1{\@ifundefined{acr@used@##1}{}{\g@addto@macro\acr@saved{\do{##1}}}}\acr@list}
+\newcommand{\acr@restoreused}{\acresetall\def\do##1{\expandafter\gdef\csname acr@used@##1\endcsname{}}\acr@saved}
+\AtBeginDocument{\let\acr@oldTXtrial\TX@trial\def\TX@trial#1{\acr@saveused\acr@oldTXtrial{#1}\acr@restoreused}}
+\makeatother

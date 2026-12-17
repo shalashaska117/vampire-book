@@ -1,0 +1,102 @@
+\chapter{What Vampire is}\label{ch:vampire-intro}
+\chaptertoc
+
+\section{Vampire in one page}\label{sec:sa-one-page}
+
+\begin{definition}[Vampire]
+Vampire is an \ac{ATP} for \ac{FOL} and its extensions. Given axioms and a conjecture, it searches for a proof or a countermodel. In general, neither search is guaranteed to terminate.
+\end{definition}
+
+Vampire is a \kwdef{saturation-based} prover. It proves a conjecture $G$ from axioms $A$ by \kw{refutation}: it negates $G$, turns $A \land \neg G$ into clauses, and derives new clauses until it reaches the empty clause, which is false. The derivation uses the \kw{superposition calculus} for equality, ordered resolution, and aggressive simplification (Part~\ref{part:logic} explains the theory).
+
+What it reads:
+\begin{itemize}
+\item \ac{TPTP} problems in the \ac{CNF}, \ac{FOF}, \ac{TFF} (with \ac{TF1} polymorphism) and \ac{THF} languages.
+\item \ac{SMTLIB} version 2 scripts.
+\end{itemize}
+
+What it supports beyond plain first-order logic: types (sorts), polymorphism, \ac{FOOL} (formulas used as Boolean terms, if-then-else, let-in), arithmetic over integers, rationals and reals, arrays, algebraic datatypes and codatatypes, induction, and higher-order logic.
+
+What it answers: an \ac{SZS} status such as \szs{Theorem}, \szs{CounterSatisfiable} or \szs{Unsatisfiable}, with a proof or a model when it has one.
+
+How it is organised, in one line each:
+\begin{itemize}
+\item \kw{Preprocessing} turns formulas into clauses (\cref{ch:preprocessing}).
+\item The \kw{saturation loop} (\cref{ch:saturation-impl}) runs the calculus, with \ac{AVATAR} splitting clauses through a \ac{SAT} solver (\cref{ch:avatar}).
+\item \ac{FMB} is a separate engine that looks for finite models (\cref{ch:fmb}).
+\item The \kw{portfolio mode} runs many strategies one after the other or in parallel (\cref{ch:portfolio}).
+\end{itemize}
+
+It is written in C++20, about 190{,}000 lines in its own directories (excluding unit tests and the bundled SAT and SMT solvers), and released under a modified \ac{BSD} 3-Clause licence.
+
+\begin{keypoint}
+Vampire proves by refutation. ``Theorem'' means it derived a contradiction from the axioms plus the negated conjecture. ``CounterSatisfiable'' means it showed that the axioms plus the negated conjecture have a model: either it found a finite model, or it saturated the clause set with a complete strategy.
+\end{keypoint}
+
+\section{History}\label{sec:sa-history}
+
+\subsection{Origins in Manchester}
+Andrei Voronkov started Vampire. The name already appears in his 1995 paper on code trees, \emph{The Anatomy of Vampire} (\cref{sec:sa-papers}). The early system was developed by Voronkov and Alexandre Riazanov at the University of Manchester and is described in their paper \emph{The Design and Implementation of VAMPIRE} (AI Communications, 2002). Many source files still carry Voronkov's dated comments, for example \file{Shell/Preprocess.cpp}: ``@since 05/01/2004 Manchester''.
+
+\subsection{The modern code base}
+A large part of the code was re-implemented around 2007; the comments mark it as ``changed to new datastructures'' (for example in \file{Shell/Preprocess.cpp}). Later work added the features of \cref{sec:sa-papers}: SInE, AVATAR, FOOL, multi-sorted finite model building, theory reasoning, induction, higher-order logic and ALASCA. Laura Kov\'acs (TU Wien, the Vienna University of Technology) co-authored the standard overview paper with Voronkov in 2013, and today most of the current team is at TU Wien, with others at Manchester and at the Czech Technical University in Prague.
+
+\subsection{Open source}
+The \file{LICENCE} file states that since 2020 Vampire is distributed under a modified \ac{BSD} 3-Clause licence, which ``supersedes all previous licences''. The source is on GitHub at \code{github.com/vprover/vampire}. This book follows Vampire~\VampireVersion{}.
+
+\section{Competitions}\label{sec:sa-competitions}
+\begin{definition}[CASC]
+The \ac{CASC} is the yearly competition of automated theorem provers, held at \ac{CADE} or \ac{IJCAR}. Geoff Sutcliffe runs it (the \file{THANKS} file thanks him for this and for bug reports).
+\end{definition}
+Vampire has won the main first-order division (\ac{FOF}) of \ac{CASC} in most years since the early 2000s, and has also won other divisions in many years (typed first-order with arithmetic, satisfiability, large theories). The competition shapes the code: \optval{mode}{casc} runs exactly the competition portfolio, and the \opt{schedule} values \code{casc_2024} and \code{casc_2025} are the schedules of those years. Vampire also has a mode for \ac{SMTCOMP}, \optval{mode}{smtcomp}.
+
+\section{The people}\label{sec:sa-people}
+The \file{AUTHORS} file of the pinned commit lists the team.
+
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+\textbf{Current} & \textbf{Affiliation (as listed)} \\
+\midrule
+Ahmed Bhayat & University of Manchester \\
+M\'arton Hajd\'u & TU Wien \\
+Petra Hozzov\'a & TU Wien \\
+Laura Kov\'acs & TU Wien \\
+Jakob Rath & TU Wien \\
+Michael Rawson & TU Wien \\
+Giles Reger & University of Manchester \\
+Martin Riener & TU Wien \\
+Martin Suda & Czech Technical University in Prague \\
+Johannes Schoisswohl & TU Wien, University of Manchester \\
+Andrei Voronkov & University of Manchester, EasyChair \\
+\midrule
+\textbf{Alumni} & Ioan Dragan, Bernhard Gleiss, Bernhard Kragl (TU Wien); Kry\v{s}tof Hoder (Manchester); Evgeny Kotelnikov, Simon Robillard (Chalmers) \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Voronkov is also the creator of the EasyChair conference management system, which is why it appears as his affiliation.
+
+\section{The papers behind Vampire}\label{sec:sa-papers}
+Use these papers to trace the implementation back to the calculus.
+
+\begin{description}[style=nextline,leftmargin=1.5em,itemsep=4pt]
+\item[1995. The Anatomy of Vampire: Implementing Bottom-Up Procedures with Code Trees] A.~Voronkov, \href{https://doi.org/10.1007/BF00881918}{\ac{JAR}}. \kw{Code trees}: compiling indexed clauses into code for fast retrieval (used for forward subsumption and demodulation, \cref{ch:indexing}).
+\item[2001. Splitting Without Backtracking] A.~Riazanov, A.~Voronkov, \ac{IJCAI}. Splitting clauses into variable-disjoint components with fresh propositional names, without backtracking; the ancestor of AVATAR.
+\item[2002. The Design and Implementation of VAMPIRE] A.~Riazanov, A.~Voronkov, AI Communications. The original system description.
+\item[2003. Limited Resource Strategy in Resolution Theorem Proving] A.~Riazanov, A.~Voronkov, Journal of Symbolic Computation. The \ac{LRS}: estimate which clauses can still be processed before the time limit and discard the others. Still Vampire's default saturation algorithm.
+\item[2011. Sine Qua Non for Large Theory Reasoning] K.~Hoder, A.~Voronkov, \ac{CADE}. The \ac{SInE} axiom selection for very large axiom sets.
+\item[2013. First-Order Theorem Proving and Vampire] L.~Kov\'acs, A.~Voronkov, \ac{CAV}. The standard reference for Vampire: calculus, saturation algorithms, and the given-clause loop.
+\item[2014. AVATAR: The Architecture for First-Order Theorem Provers] A.~Voronkov, \ac{CAV}. Splitting through a \ac{SAT} solver (\cref{ch:avatar}).
+\item[2016. The Vampire and the FOOL] E.~Kotelnikov, L.~Kov\'acs, G.~Reger, A.~Voronkov, \ac{CPP}. \ac{FOOL}: Boolean terms, if-then-else, let-in.
+\item[2016. Finding Finite Models in Multi-Sorted First-Order Logic] G.~Reger, M.~Suda, A.~Voronkov, \acs{SATconf} (\acl{SATconf}). The current \ac{FMB} engine.
+\item[2016. Selecting the Selection] K.~Hoder, G.~Reger, M.~Suda, A.~Voronkov, \ac{IJCAR}. Literal selection functions, the numbers behind \opt{selection}.
+\item[2016. New Techniques in Clausal Form Generation] G.~Reger, M.~Suda, A.~Voronkov, \ac{GCAI}. The NewCNF clausifier (\opt{newcnf}).
+\item[2018. Unification with Abstraction and Theory Instantiation in Saturation-Based Reasoning] G.~Reger, M.~Suda, A.~Voronkov, \ac{TACAS}. \ac{UWA} and theory instantiation.
+\item[2019. Induction in Saturation-Based Proof Search] G.~Reger, A.~Voronkov, \ac{CADE}. Structural induction as an inference rule.
+\item[2016. Predicate Elimination for Preprocessing in First-Order Theorem Proving] Z.~Khasidashvili, K.~Korovin, \acs{SATconf} conference. Cited by \opt{predicate_elimination}.
+\item[2020. A Polymorphic Vampire] A.~Bhayat, G.~Reger, \ac{IJCAR}. Rank-1 polymorphism; cited in \file{Kernel/OperatorType.hpp}.
+\item[2020. Layered Clause Selection for Theory Reasoning] B.~Gleiss, M.~Suda, \ac{IJCAR}. Layered clause selection queues.
+\item[2023. ALASCA: Reasoning in Quantified Linear Arithmetic] K.~Korovin, L.~Kov\'acs, G.~Reger, J.~Schoisswohl, A.~Voronkov, \href{https://doi.org/10.1007/978-3-031-30823-9_33}{\ac{TACAS}}. The \ac{ALASCA} calculus for linear arithmetic.
+\item[2024. VIRAS: Conflict-Driven Quantifier Elimination for Integer-Real Arithmetic] J.~Schoisswohl, L.~Kov\'acs, K.~Korovin, \href{https://easychair.org/publications/preprint/87df}{\ac{LPAR}}. Used inside \ac{ALASCA}.
+\end{description}

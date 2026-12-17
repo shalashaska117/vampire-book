@@ -1,0 +1,80 @@
+\chapter{Testing and debugging Vampire}\label{ch:testing}
+\chaptertoc
+\sloppy
+
+\section{Build configurations}\label{sec:sb-builds}
+
+Vampire builds with CMake (\file{CMakeLists.txt}). The settings that matter for testing:
+
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}p{0.34\textwidth}X@{}}
+\toprule
+\textbf{Setting} & \textbf{Effect} \\
+\midrule
+\code{CMAKE_BUILD_TYPE=Release} (default) & \code{VDEBUG=0}; assertions compiled out; CMake's release optimisation and link-time optimisation if the toolchain supports it. \\
+\code{CMAKE_BUILD_TYPE=Debug} & \code{VDEBUG=1}; all assertions checked; enables the unit-test target \code{vtest}. \\
+\code{Z3_DIR=...} & Link Z3; defines \code{VZ3=1}, enabling theory instantiation, Z3 as \ac{AVATAR} solver, \ac{SMT} size enumeration. \\
+\code{CHECK_LEAKS=ON} & Free more memory at exit so leak checkers see real leaks. \\
+\code{UBSAN=ON} & \ac{UBSan} instrumentation, Debug only. \\
+\code{TIME_PROFILING=ON} & Internal profiler (the \code{TIME_TRACE} blocks). \\
+\code{COVERAGE=ON} & Coverage instrumentation and reports. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+There is no CMake switch for \ac{ASan}; pass \code{-fsanitize=address} through \code{CMAKE_CXX_FLAGS} and the linker flags.
+
+\section{Assertions in Debug and Release}\label{sec:sb-assertions}
+
+\file{Debug/Assertion.hpp} defines the assertion macros. Their release behaviour differs, and the difference matters when reading or writing code.
+
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}p{0.25\textwidth}XX@{}}
+\toprule
+\textbf{Macro} & \textbf{Debug} & \textbf{Release} \\
+\midrule
+\code{ASS(c)}, \code{ASS_EQ}, \code{ASS_REP} & check, abort with a report if false & \code{\{\}}: the condition is not evaluated \\
+\code{ALWAYS(c)} & same as \code{ASS(c)} & \code{if (!(c)) __UNREACHABLE}: \code{c} \emph{is} evaluated, and the compiler may assume it is true \\
+\code{NEVER(c)} & \code{ASS(!(c))} & \code{if ((c)) __UNREACHABLE} \\
+\code{ASSERTION_VIOLATION} & abort & \code{__UNREACHABLE} \\
+\code{DEBUG_CODE(x)} & \code{x} & nothing \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{keypoint}
+Never put side effects in \code{ASS}: they vanish in release. Put them in \code{ALWAYS}, which keeps the call. And remember that a violated \code{ALWAYS} or a reached \code{ASSERTION_VIOLATION} in release is \ac{UB}: the optimiser may have removed the code that would have handled the case. This is why a debug build is the first tool for a wrong answer: it turns many silent wrong results into assertion failures.
+\end{keypoint}
+
+\section{Unit tests}\label{sec:sb-unit-tests}
+
+Unit tests live in \folder{UnitTests/}, one file \code{t<Suite>.cpp} per suite, using the framework in \folder{Test/}:
+\begin{itemize}
+\item \code{TEST_FUN(name)} declares a plain test function (\file{Test/UnitTesting.hpp}).
+\item \code{TEST_GENERATION}, \code{TEST_SIMPLIFICATION} and the testers in \file{Test/GenerationTester.hpp}, \file{Test/SimplificationTester.hpp}, \file{Test/FwdBwdSimplificationTester.hpp} check an inference rule: given input clauses and expected conclusions, they run the rule against a \cls{MockedSaturationAlgorithm}.
+\item \file{Test/SyntaxSugar.hpp} provides a small language for writing terms and clauses in C++, so tests read like $f(x) = a$.
+\end{itemize}
+The test binary is the CMake target \code{vtest}, built only in Debug and only on request. Each suite is registered with CTest as a separate test with a 60-second timeout:
+\begin{lstlisting}
+cmake -DCMAKE_BUILD_TYPE=Debug .. && make -j20 vtest
+ctest                        # all suites
+./vtest run Hash             # one suite
+\end{lstlisting}
+
+\section{The sanity checks}\label{sec:sb-sanity}
+
+\file{checks/sanity} is a shell script that runs the binary on small problems and compares results. \ac{CI} runs it on the release build.
+\begin{lstlisting}
+sh checks/sanity build-release/vampire     # path relative to the repository root
+\end{lstlisting}
+It provides helpers \code{check_szs_status}, \code{check_exact_output}, \code{check_output_contains}, \code{check_rejected}, \code{check_smtcomp_status} and \code{check_lrs_replay}, and fails on any run whose standard error mentions a signal, an assertion violation or an error. Problems live in \folder{checks/} (\folder{checks/Problems}, \folder{checks/fmb}, \folder{checks/hol}, \folder{checks/theory}, \folder{checks/induction}, \dots). By rule the script does not use portfolio modes, because they are hard to debug when they fail. \code{check_lrs_replay} records an \ac{LRS} trace under an activation limit and replays it under a different time limit; it is timing-sensitive and can fail spuriously under heavy machine load. \file{checks/headers} checks that every source file starts with the licence header.
+
+\section{Debugging techniques}\label{sec:sb-debugging}
+
+\begin{description}[style=nextline]
+\item[Look inside the loop] \opt{show_new}, \opt{show_active}, \opt{show_passive}, \opt{show_reductions}, \opt{show_splitting}, \opt{show_preprocessing}, \opt{show_theory_axioms}, \opt{show_everything}; \code{-stat full} for counters by rule; \code{--proof_extra free} for ages and weights.
+\item[Make runs reproducible] Fix \opt{random_seed}; bound runs with \opt{activation_limit} rather than time; save and load \ac{LRS} traces; replay portfolio slices with \opt{decode}.
+\item[Get a stack] \opt{traceback} decodes crash backtraces; in a debugger use \code{catch throw}, because many errors travel as C++ exceptions and are caught far from their origin.
+\item[Read the exit status] 0 success (refutation or satisfiability established), 1 unknown, 2 other signal, 3 interrupted, 4 unhandled exception or user error (\file{Lib/System.hpp}). A violated assertion in a debug build prints ``Condition at location \dots{} violated'' with a stack dump and also exits with 4, so exit 4 with no message at all usually means an exception whose message was lost.
+\item[Narrow down the strategy] Turn features off one at a time: \code{-av off}, \code{-newcnf off} (a good oracle for \ac{FOOL} problems), \code{-sa discount}, \code{-s 0}. A wrong answer that depends on one option points to the code behind that option.
+\item[Differential testing] Compare two builds or two option sets on many problems and investigate disagreements; run every comparison twice, against itself too, to filter out time-dependent noise.
+\end{description}

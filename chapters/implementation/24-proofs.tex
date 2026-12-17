@@ -1,0 +1,92 @@
+\chapter{Proofs and output}\label{ch:proofs}
+\chaptertoc
+\sloppy
+
+\section{How a proof is recorded}\label{sec:sb-proof-record}
+
+\begin{definition}[Inference record]
+Every \cls{Unit} (formula or clause) carries an \cls{Inference} object: the rule that produced it (an \code{InferenceRule} value such as \code{RESOLUTION} or \code{AVATAR_SPLIT_CLAUSE}) and its premises. Following premises from the empty clause back to the input gives the \kwdef{proof graph}, a directed acyclic graph.
+\end{definition}
+
+Nothing is stored separately during search; the proof is implicit in the premise links (reference counting keeps premises alive). \cls{InferenceStore} (\file{Kernel/InferenceStore.cpp}) is a singleton that adds what the links do not carry, such as the names introduced for \ac{AVATAR} components, and prints proofs. To print, \code{outputProof} schedules the refutation, walks its ancestors and prints them in order of their unit numbers, so every step comes after its premises.
+
+Before printing, \code{minimizeAncestorsAndUpdateSelectedStats()} trims the proof. Steps decided by a \ac{SAT} solver (\ac{AVATAR} refutations, global subsumption) have their premises minimised when \opt{minimize_sat_proofs} (\sopt{msp}) is on, which is the default. The same pass fixes the goal affinity used to choose between \szs{Theorem} and \szs{ContradictoryAxioms}.
+
+\section{Reading a native proof}\label{sec:sb-proof-native}
+
+\begin{example}[A superposition proof]
+The group-theory problem ``if $x\cdot x = e$ for all $x$, the group is commutative'' gives (abridged):
+\begin{lstlisting}
+5. ! [X0, X1] : (mult(X0,X1) = mult(X1,X0)) [input_conjecture comm "group.p"]
+6. ~ ! [X0, X1] : (mult(X0,X1) = mult(X1,X0)) [conjecture_negation 5]
+7. ? [X0, X1] : (mult(X0,X1) != mult(X1,X0)) [ennf_transformation 6]
+8. mult(sK0,sK1) != mult(sK1,sK0) [skolemize 7]
+12. e = mult(X0,X0) [cnf_transformation 4]
+15. mult(X0,mult(X0,X1)) = mult(e,X1) [superposition 9,12]
+22. mult(X0,mult(X0,X1)) = X1 [forward_demodulation 15,10]
+158. mult(X0,X1) = mult(X1,X0) [superposition 22,86]
+249. mult(sK0,sK1) != mult(sK0,sK1) [superposition 13,158]
+250. $false [trivial_inequality_removal 249]
+\end{lstlisting}
+Each line is: unit number, formula or clause, then in brackets the rule and the premise numbers. Input lines name the formula and the file. The first steps are preprocessing (negation of the conjecture, \code{ennf_transformation} to negation normal form, \code{skolemize}, \code{cnf_transformation}); the rest is saturation. Numbers have gaps because only the ancestors of the empty clause are printed.
+\end{example}
+
+Common proof labels include \code{avatar_definition}, \code{avatar_component_clause}, \code{avatar_split_clause}, \code{avatar_contradiction_clause}, \code{avatar_sat_refutation}, \code{sat_conversion} and \ac{SAT} lines \code{s1}, \code{s2}, \dots{} (\cref{sec:sb-avatar-refutation}); \code{theory_axiom} for added axioms; \code{definition_unfolding}, \code{flattening}, \code{rectify}, \code{nnf_transformation} from preprocessing.
+
+\section{Output formats}\label{sec:sb-proof-formats}
+
+\opt{proof} (\sopt{p}) selects the printer in \code{InferenceStore::createProofPrinter}:
+
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}p{0.2\textwidth}X@{}}
+\toprule
+\textbf{Value} & \textbf{Output} \\
+\midrule
+\code{on} (default) & Native format, as above (\cls{ProofPrinter}). \\
+\code{tptp} & \ac{TSTP} format: one \code{fof}, \code{tff} or \code{thf} line per step with \code{inference(rule,[status],[parents])} (\file{Shell/TPTPProofPrinter.cpp}). The language matches the input fragment. Set automatically by \code{--mode casc}. \\
+\code{proofcheck} & Each inference step as a separate small \ac{TPTP} problem: the conclusion as conjecture, the premises as axioms, separated by \code{\%\#}. Any prover can then check each step. \\
+\code{smt2_proofcheck} & The same idea in \ac{SMTLIB} 2. \\
+\code{smtcheck} & A ground \ac{SMTLIB} script for checking the proof with an \ac{SMT} solver (\file{Shell/SMTCheck.cpp}). It requires \optval{proof_extra}{full}; without it Vampire stops with a broken-constraint user error. \\
+\code{property} & Developer statistics about the proof (\cls{ProofPropertyPrinter}). \\
+\code{off} & No proof, only the status. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{example}[\texttt{-p proofcheck}]
+\begin{lstlisting}
+fof(r10,conjecture, q(a) ). %resolution
+fof(pr7,axiom, (! [X0] : (~p(X0) | q(X0))) ).
+fof(pr8,axiom, p(a) ).
+%#
+fof(r11,conjecture, $false ). %forward_subsumption_resolution
+fof(pr10,axiom, q(a) ).
+fof(pr9,axiom, ~q(a) ).
+\end{lstlisting}
+\end{example}
+
+Related options:
+\begin{itemize}
+\item \opt{proof_extra} (\code{off}, \code{free}, \code{full}): annotate steps with extra data. With \code{free} each clause shows \code{\{a:age, w:weight, wCS:selection weight, nSel:selected literals, ga:goal affinity\}}. In the group example, \code{w:9,wCS:90,ga:1} shows the default non-goal multiplier of 10 at work (\cref{sec:sb-clause-selection}). \code{full} computes more (for example unifiers) and can be slow.
+\item \opt{output_mode} (\sopt{om}): \code{szs} (default) prints \ac{SZS} lines, \code{vampire} the same without the \ac{SZS} prefix, \code{smtcomp} only \code{sat}/\code{unsat}/\code{unknown}, \code{ucore} an \ac{SMTLIB} unsatisfiable core of named assertions, \code{spider} profile output for strategy discovery.
+\item \opt{print_proofs_to_file} (\sopt{pptf}): write the proof to a file (portfolio modes only); \opt{print_clausifier_premises}; \opt{statistics} (\sopt{stat}: \code{brief}, \code{full}, \code{none}).
+\end{itemize}
+
+A known problem in this area: native \ac{SAT} derivation lines are printed unconditionally and can corrupt the \code{smtcheck} and \code{property} outputs.
+
+\section{Satisfiable results}\label{sec:sb-proof-sat}
+
+A satisfiable answer comes with one of two certificates. A complete saturation prints the saturated clause set between \code{SZS output start Saturation} and \code{end Saturation}, followed by ``Definitions and Model Updates'' for symbols removed in preprocessing that a model would need (\cref{sec:sb-termination}). \ac{FMB} prints a finite model (\cref{sec:sb-fmb-results}).
+
+\section{Checking proofs outside Vampire}\label{sec:sb-proof-check}
+
+Vampire does not certify its own proofs. Three routes exist:
+\begin{enumerate}
+\item \code{-p proofcheck}: run another prover (or Vampire itself) on each obligation.
+\item \code{-p tptp}: feed the \ac{TSTP} derivation to a \ac{TPTP} derivation verifier, which checks each step with trusted provers.
+\item \code{-p smtcheck} with \code{--proof_extra full}: check the ground script with an \ac{SMT} solver.
+\end{enumerate}
+
+\begin{keypoint}[Not every step is a logical consequence]
+Skolemisation, naming (definition introduction), \ac{AVATAR} definitions and splitting are \emph{satisfiability-preserving}, not consequence-preserving: the conclusion uses fresh symbols. Per-step checkers must treat them specially (\ac{TSTP} marks such steps with the status \code{esa}, equisatisfiable); a checker that only tests ``premises imply conclusion'' will reject them or skip them.
+\end{keypoint}

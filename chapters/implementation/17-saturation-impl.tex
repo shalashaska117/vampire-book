@@ -1,0 +1,356 @@
+\chapter{The saturation loop in Vampire}\label{ch:saturation-impl}
+\chaptertoc
+\sloppy
+
+This chapter follows one clause through Vampire's main loop, from the moment it is derived to the moment it becomes an active partner for inferences, and explains what the loop does when it stops. The theory behind it (the given-clause algorithm, fairness, redundancy) is in \cref{ch:superposition}; follow the implementation below.
+
+\section{From MainLoop to SaturationAlgorithm}\label{sec:sb-mainloop}
+
+\begin{definition}[Main loop]
+The \kwdef{main loop} is the object that receives the clausified problem and searches for a refutation or a model. In Vampire it is an instance of \cls{Kernel::MainLoop}; its \code{run()} method returns a \cls{MainLoopResult} that carries a termination reason and, on success, the refutation or the saturated set.
+\end{definition}
+
+\cls{MainLoop::createFromOptions} (\file{Kernel/MainLoop.cpp}) picks the implementation from \opt{saturation_algorithm} (\sopt{sa}):
+\begin{itemize}
+\item \optval{saturation_algorithm}{fmb} creates a \cls{FMB::FiniteModelBuilder} (\cref{ch:fmb}). It is rejected with a user error on polymorphic or higher-order problems and with unsat-core output.
+\item \code{z3} would create \cls{SAT::Z3MainLoop}, but in this revision the code sets \code{isComplete = false} on purpose, so choosing it always ends in the user error ``Z3 saturation algorithm is only appropriate where preprocessing produces a ground problem''. Treat it as disabled.
+\item \code{discount}, \code{otter} and \code{lrs} (the default) create a subclass of \cls{Saturation::SaturationAlgorithm} through \cls{SaturationAlgorithm::createFromOptions}, which also registers every inference engine (\cref{ch:inferences}).
+\end{itemize}
+
+\cls{MainLoop::run} calls \code{init()} and then \code{runImpl()}. The search does not return normally when it succeeds: it throws. The catch blocks translate exceptions into termination reasons:
+
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}p{0.42\textwidth}X@{}}
+\toprule
+\textbf{Thrown inside the loop} & \textbf{Termination reason} \\
+\midrule
+\code{RefutationFoundException} & \code{REFUTATION}, with the empty clause attached \\
+\code{TimeLimitExceededException} & \code{TIME_LIMIT} \\
+\code{ActivationLimitExceededException} & \code{ACTIVATION_LIMIT} (set by \opt{activation_limit}, \sopt{al}) \\
+\code{MainLoopFinishedException} & whatever result it carries, for example \code{SATISFIABLE} or \code{REFUTATION_NOT_FOUND} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{keypoint}
+A clause counts as a refutation only if it is empty \emph{and} has no \ac{AVATAR} split dependencies: \code{isRefutation(cl)} is \code{cl->isEmpty() && cl->noSplits()}. An empty clause that depends on splits closes one branch of the \ac{AVATAR} search, not the whole problem (\cref{ch:avatar}).
+\end{keypoint}
+
+\section{The clause containers}\label{sec:sb-containers}
+
+A clause object records where it currently lives in its \code{store()} field (\file{Kernel/Clause.hpp}). There are five values, and every transition in the loop is a change of this field.
+
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}p{0.2\textwidth}X@{}}
+\toprule
+\textbf{Store} & \textbf{Meaning} \\
+\midrule
+\code{NONE} & In no container: just derived and still on the new-clause stack, or deleted, or removed by backtracking. \\
+\code{UNPROCESSED} & Waiting in the unprocessed queue for forward simplification. \\
+\code{PASSIVE} & Survived forward simplification; waits to be selected. \\
+\code{SELECTED} & Popped from passive, not yet active. Some simplification still happens here. \\
+\code{ACTIVE} & In the active set; indexed as a partner for generating inferences. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The containers themselves are in \file{Saturation/ClauseContainer.hpp}:
+\begin{itemize}
+\item \code{_newClauses}: a stack of freshly derived clauses. \cls{SaturationAlgorithm::addNewClause} pushes onto it; nothing is simplified yet.
+\item \cls{UnprocessedClauseContainer}: a queue fed by \code{newClausesToUnprocessed()} after immediate simplification.
+\item \cls{PassiveClauseContainer}: the priority structure from which the next given clause is chosen (\cref{sec:sb-clause-selection}).
+\item \cls{ActiveClauseContainer}: the active set.
+\end{itemize}
+
+Two further roles matter for indexing. The \kwdef{generating clause container} is the active set in all three algorithms (\code{getGeneratingClauseContainer()} returns \code{_active}). The \kwdef{simplifying clause container} differs: it is the active set in DISCOUNT and active plus passive in Otter and \ac{LRS}. Indexes attach to one of these two containers and update themselves when clauses enter or leave it (\cref{sec:sb-index-manager}).
+
+\section{One step of the loop}\label{sec:sb-one-step}
+
+\cls{SaturationAlgorithm::runImpl} repeats \cls{doOneAlgorithmStep} until something is thrown, checking the activation limit and the soft time limit after each step. One step, in the order the code executes it (\file{Saturation/SaturationAlgorithm.cpp}):
+
+\begin{lstlisting}
+doOneAlgorithmStep():
+  doUnprocessedLoop()                        # drain new and unprocessed clauses
+  if passive is empty:
+      reason = isComplete() ? SATISFIABLE : REFUTATION_NOT_FOUND
+      throw MainLoopFinishedException(reason)
+  if activations == 0: record LRS start time and instruction count
+  cl = passive.popSelected()                 # clause selection
+  cl.store = SELECTED; activations++
+  if not handleClauseBeforeActivation(cl): return   # DISCOUNT simplifies here
+  for each expensive forward simplifier:      # e.g. ground joinability
+      if it deletes cl: removeSelected(cl); return
+  activate(cl)
+
+doUnprocessedLoop():
+  repeat:
+    newClausesToUnprocessed()                # immediate simplification on each
+    while unprocessed is not empty:
+      c = unprocessed.pop()
+      if forwardSimplify(c): addToPassive(c)  # retained (Otter: backward simplify)
+      else: c.store = NONE
+      newClausesToUnprocessed()
+    afterUnprocessedLoop(pops)               # LRS limit update hook
+    onAllProcessed()                         # AVATAR recomputes its SAT model
+  until no new and no unprocessed clauses
+
+activate(cl):
+  if splitting at activation and the clause splits: return
+  select literals of cl                      # LiteralSelector
+  cl.store = ACTIVE; add cl to active        # indexes see it now
+  generate inferences with cl and active partners
+  push each conclusion with addNewClause
+  perform the removals postponed during generation
+\end{lstlisting}
+
+Read the trace with these details in mind.
+
+\begin{description}[style=nextline]
+\item[Generated clauses are not simplified at once] \code{activate} only pushes conclusions onto \code{_newClauses}. They are simplified in the next \code{doUnprocessedLoop}, so a clause can be derived and immediately deleted by forward subsumption without ever reaching passive.
+\item[Removals during activation are postponed] While generating inferences the indexes are being traversed, so they cannot be modified. A backward simplification that wants to delete a clause in that window goes onto \code{_postponedClauseRemovals} and is executed at the end of \code{activate}.
+\item[A clause is added to active before it generates] This lets a clause make inferences with itself, for example self-superposition.
+\end{description}
+
+\begin{example}[A trace of the loop]
+On the three-formula problem $\forall x\,(p(x)\to q(x))$, $p(a)$, conjecture $q(a)$, the options \opt{show_new} and \opt{show_active} print every new and every activated clause:
+\begin{lstlisting}
+[SA] new: 7. q(X0) | ~p(X0) [cnf_transformation 6]
+[SA] new: 8. p(a) [cnf_transformation 2]
+[SA] new: 9. ~q(a) [cnf_transformation 5]
+[SA] active: 9. ~q(a) [cnf_transformation 5]
+[SA] active: 8. p(a) [cnf_transformation 2]
+[SA] active: 7. ~p(X0) | q(X0) [cnf_transformation 6]
+[SA] new: 10. q(a) [resolution 7,8]
+[SA] new: 11. $false [forward_subsumption_resolution 10,9]
+\end{lstlisting}
+Clause 10 is generated when 7 is activated. In the next unprocessed loop, forward subsumption resolution with the active unit 9 turns it into the empty clause 11, which is a refutation. Clause 10 itself never becomes passive.
+\end{example}
+
+\section{Immediate, forward and backward simplification}\label{sec:sb-simplification-kinds}
+
+Vampire splits simplification into three kinds by \emph{what the rule needs to look at}. The theory of why each is allowed is redundancy (\cref{ch:superposition,ch:simplification}).
+
+\begin{definition}[The three kinds of simplification]
+An \kwdef{immediate simplification} looks only at the clause itself (tautology deletion, duplicate literal removal, evaluation of ground arithmetic). A \kwdef[forward simplification]{forward simplification} simplifies or deletes the \emph{incoming} clause using clauses already stored (forward subsumption, forward demodulation). A \kwdef[backward simplification]{backward simplification} uses the incoming clause to simplify or delete clauses \emph{already stored} (backward subsumption, backward demodulation).
+\end{definition}
+
+\begin{invampire}[Where each kind runs]
+\begin{itemize}
+\item Immediate simplifications form one \cls{CompositeISE} built by \cls{SaturationAlgorithm::createISE}. They run in \code{doImmediateSimplification}, called by \code{addUnprocessedClause}, before a clause enters unprocessed. A variant, \cls{ImmediateSimplificationEngineMany}, may replace one clause by several (eager clausification of higher-order formulas, answer-literal processing).
+\item Forward simplifiers form the list \code{_fwSimplifiers}; \cls{forwardSimplify} runs them in order and stops at the first that succeeds. The list \code{_simplifiers} holds rules that replace a clause by several clauses. \code{_expensiveFwSimplifiers} runs only on the selected clause, just before activation.
+\item Backward simplifiers form \code{_bwSimplifiers}; \cls{backwardSimplify} runs all of them with the new clause as the premise and removes every clause they report as redundant.
+\end{itemize}
+Engines are registered with \code{addFront}, so the engine registered \emph{last} runs \emph{first}. \Cref{sec:sb-forward-table} lists the resulting order.
+\end{invampire}
+
+When a forward simplifier succeeds it returns a replacement (or none, for a deletion) and the premises it used. \cls{onClauseReduction} receives this information. It matters for \ac{AVATAR}: if the premises depend on split assumptions that the simplified clause does not, the deletion is only conditional, and \ac{AVATAR} records it so it can undo it on backtracking (\cref{sec:sb-avatar-conditional}).
+
+\section{DISCOUNT and Otter}\label{sec:sb-discount-otter}
+
+The three saturation algorithms share \cls{SaturationAlgorithm}. They differ in which clauses simplify and when. The difference is small in code and large in behaviour.
+
+\begin{definition}[DISCOUNT and Otter loops]
+In the \kwdef{DISCOUNT loop} only active clauses take part in simplification; passive clauses are inert until selected. In the \kwdef{Otter loop} passive clauses also simplify, and every newly retained clause immediately backward-simplifies both active and passive clauses.
+\end{definition}
+
+\begin{invampire}[The code of the difference]
+\file{Saturation/Discount.cpp} is 41 lines. \code{getSimplifyingClauseContainer()} returns \code{_active}, and \cls{Discount::handleClauseBeforeActivation} forward-simplifies the selected clause again (the active set may have grown since it entered passive) and then backward-simplifies with it.
+
+\file{Saturation/Otter.cpp} keeps a separate \code{_simplCont} that mirrors active plus passive through the add and remove events. \cls{Otter::onClauseRetained} calls \code{backwardSimplify} on every clause that enters passive.
+\end{invampire}
+
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}p{0.16\textwidth}XX@{}}
+\toprule
+& \textbf{DISCOUNT} (\soptval{sa}{discount}) & \textbf{Otter} (\soptval{sa}{otter}) \\
+\midrule
+Simplifying set & active only & active and passive \\
+Backward simplification & when a clause is selected & when a clause enters passive \\
+Cost per new clause & low & high: backward simplification over a large passive set \\
+Passive set & can grow very large, with many redundant clauses & kept cleaner \\
+Strategy prefix & \code{dis} & \code{ott} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{The Limited Resource Strategy}\label{sec:sb-lrs}
+
+\begin{definition}[Limited Resource Strategy]
+The \ac{LRS} is a variant of the Otter loop that estimates how many more clauses can be activated before the time limit, and discards clauses that would be selected too late to matter. It was introduced by Riazanov and Voronkov (Journal of Symbolic Computation, 2003) and is Vampire's default saturation algorithm.
+\end{definition}
+
+The idea: with a fixed time limit, a clause that would be selected after the deadline is useless. Keeping it costs memory and simplification time. \ac{LRS} drops such clauses, which makes the search incomplete (it may miss a proof that a run without limits would find), but on a fixed budget it usually finds more proofs.
+
+\subsection{The reachability estimate}
+
+\cls{LRS} is a subclass of \cls{Otter} (\file{Saturation/LRS.cpp}). Its only override of the loop is \code{afterUnprocessedLoop}, the hook called at the end of every unprocessed loop. When an update is due, \code{estimatedReachableCount()} computes
+\[
+\textit{reachable} \;=\; c \cdot \textit{activations} \cdot \frac{\textit{timeLeft}}{\textit{timeSpent}},
+\]
+where $c$ is \opt{lrs_estimate_correction_coef} (\sopt{lecc}, default 1; below 1 is more aggressive), \textit{activations} is the number of clauses selected so far, \textit{timeSpent} counts only saturation time (parsing and preprocessing are excluded), and \textit{timeLeft} is the time to the limit. If an instruction limit is also set, the same formula is computed with instructions and the smaller estimate wins.
+
+No estimate is made before \opt{lrs_first_time_check} percent of the time limit has passed (\sopt{lftc}, default 5), and none before the eleventh activation. After that an update fires when more than 500 unprocessed clauses have been popped since the last one, or more than 50 once limits are already active.
+
+\subsection{From an estimate to age and weight limits}
+
+The estimate goes to \cls{PassiveClauseContainer::updateLimits}. The passive container \emph{simulates} its own future: it walks its age and weight queues in the same interleaving that clause selection would use, for \textit{reachable} steps, and records the age and weight of the last clause the simulation reaches (\code{setLimitsFromSimulation} in \file{Saturation/AWPassiveClauseContainers.cpp}). Those become the limits. A clause exceeds the limits when it would come after that point in both queues.
+
+Clauses over the limits are removed in two ways:
+\begin{description}[style=nextline]
+\item[Preemptive deletes] (\opt{lrs_preemptive_deletes}, \sopt{lpd}, default on.) \cls{forwardSimplify} first checks \code{_passive->exceedsAllLimits(cl)} and discards a new clause that is already too old and too heavy. Some generating inferences also skip conclusions that are known to exceed the limits before building them.
+\item[Retroactive deletes] (\opt{lrs_retroactive_deletes}, \sopt{lrd}, default off.) When limits tighten, passive (and active) clauses that now exceed them are removed.
+\end{description}
+\opt{lrs_weight_limit_only} (\sopt{lwlo}) drops the age limit and keeps only the weight limit.
+
+\begin{keypoint}[Why LRS can only answer GaveUp on a saturated set]
+Every discarded clause increments \code{discardedNonRedundantClauses}. \cls{SaturationAlgorithm::isComplete} then returns false, so if passive runs empty the result is \code{REFUTATION_NOT_FOUND} (reported as \szs{GaveUp}), not \code{SATISFIABLE}. A satisfiability claim from saturation requires that nothing non-redundant was thrown away.
+\end{keypoint}
+
+\subsection{Maintenance budget and replay}
+
+Each update simulates the passive set, and the cost of that grows with the run. This revision caps it: \code{withinMaintenanceBudget()} allows limit maintenance at most 5\,\% of the binding resource (time, or instructions when the instruction limit is the one that will run out first), checked cumulatively. When the budget is exceeded the update waits.
+
+To replay limit updates, record a trace with \opt{lrs_save_trace_file} (\sopt{lstf}). Each line stores the ordinal of the unprocessed loop and the estimate. Two successive loops can remove the same total number of clauses if the second loop is empty. The loop number distinguishes those update points.
+
+Load the trace with \opt{lrs_load_trace_file} (\sopt{lltf}). Replay follows the recorded loop numbers without consulting the maintenance budget or the clock. Once the trace ends, updates stop. Record a fresh trace after changing Vampire versions. The former pop counts have a different meaning even though both formats contain two numbers per line. See \file{Saturation/LRS.cpp} and \cref{sec:sb-sanity}.
+
+\begin{keypoint}[Instruction limits on this machine]
+\opt{instruction_limit} (\sopt{i}) needs hardware performance counters. Under \ac{WSL} they are not available, so the limit is not enforced and every run is bounded by wall-clock time. Portfolio slices given only in instructions then print ``time unlimited strategy and instruction limiting not in place - attempting to translate instructions to time'' and use roughly 200 mega-instructions per decisecond. For reproducible experiments on such a machine, bound runs with \opt{activation_limit} instead of time.
+\end{keypoint}
+
+\section{Clause selection}\label{sec:sb-clause-selection}
+
+\begin{definition}[Clause selection]
+\kwdef{Clause selection} chooses the next given clause from passive. The choice does not affect soundness, and it affects completeness only through fairness: every clause must eventually be selected or become redundant. It is the most important heuristic for performance.
+\end{definition}
+
+\subsection{Age and weight}
+
+Two numbers drive the basic heuristic.
+\begin{itemize}
+\item The \kwdef{age} of a clause is its generation depth. Input clauses have age 0; a generating inference gives its conclusion one more than the oldest premise (\code{max(parent ages)+1}); a simplification keeps the age of the main premise (\file{Kernel/Inference.cpp}).
+\item The \kwdef{weight} of a clause is its number of symbol occurrences (\cls{Clause::computeWeight} sums literal weights). For selection Vampire uses \cls{Clause::weightForClauseSelection}, which may add the size of the \ac{AVATAR} split set (\opt{nonliterals_in_clause_weight}, \sopt{nicw}), a logarithmic weight for numerals (\opt{increased_numeral_weight}, \sopt{inw}), and a goal-directed multiplier.
+\end{itemize}
+
+\begin{keypoint}[The default goal bias]
+In this revision \opt{nongoal_weight_coefficient} (\sopt{nwc}) defaults to 10 and \opt{nongoal_weight_affinity_threshold} (\sopt{nwat}) to \code{conjecture}. So, by default, a clause that does not descend from the negated conjecture has its selection weight multiplied by 10. Strategies in the schedules often set \code{nwc=1} or \code{nwc=1.5} explicitly.
+\end{keypoint}
+
+The \cls{AWPassiveClauseContainer} keeps every passive clause in two queues: an \cls{AgeQueue} ordered by (age, weight) and a \cls{WeightQueue} ordered by (weight, age). \opt{age_weight_ratio} (\sopt{awr}, default \code{1:1}) sets how often each is used: with ratio $A{:}W$, out of every $A+W$ selections $A$ come from the age queue and $W$ from the weight queue. The implementation is a balance counter: picking by weight subtracts $A$, picking by age adds $W$, and the sign decides the next pick. \opt{random_awr} (\sopt{rawr}) makes the choice random with the same proportions. A ratio with a zero side uses only one queue (\cls{AgeBasedPassiveClauseContainer} or \cls{WeightBasedPassiveClauseContainer}).
+
+\begin{keypoint}
+The age queue guarantees fairness: every clause eventually becomes the oldest. A pure weight strategy (\code{awr=0:1}) is unfair and therefore incomplete in principle, though often strong in practice.
+\end{keypoint}
+
+\subsection{Split queues}
+
+On top of age and weight, Vampire can divide passive clauses by a \emph{feature} into several queues and pick between queues with weighted round robin. \cls{SaturationAlgorithm}'s constructor builds the passive container as up to five nested levels (\code{makeLevel0} to \code{makeLevel4}):
+
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}p{0.08\textwidth}p{0.3\textwidth}X@{}}
+\toprule
+\textbf{Level} & \textbf{Container} & \textbf{Feature and switch} \\
+\midrule
+4 (outer) & \cls{PositiveLiteralMultiSplitPassiveClauseContainer} & number of positive literals; \opt{positive_literal_split_queue} (\sopt{plsq}) \\
+3 & \cls{SineLevelMultiSplitPassiveClauseContainer} & \ac{SInE} level of the clause; \opt{sine_level_split_queue} (\sopt{slsq}) \\
+2 & \cls{AvatarMultiSplitPassiveClauseContainer} & size of the split set; \opt{avatar_split_queue} (\sopt{avsq}) \\
+1 & \cls{HoFeaturesMultiSplitPassiveClauseContainer} or \cls{TheoryMultiSplitPassiveClauseContainer} & higher-order features (\sopt{hsq}) or share of theory axioms in the derivation (\sopt{thsq}) \\
+0 (inner) & age/weight container & as above \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Each family has \code{_cutoffs} (feature thresholds), \code{_ratios} (round-robin weights) and a \code{_layered_arrangement} switch. In the \kwdef{layered arrangement} a clause is added to its best queue and to every queue after it, so later queues are supersets. In the \kwdef{Tammet arrangement} (the other setting) each clause lives in exactly one queue. Options \sopt{thsqr}, \sopt{thsqc}, \sopt{thsqd} and the analogous ones for the other families tune this. \opt{manual_cs} replaces the whole structure with \cls{ManCSPassiveClauseContainer}, which prompts for manual clause selection.
+
+\subsection{Set of support}
+
+\opt{sos} (\sopt{sos}) puts some input clauses directly into active without letting them interact with each other. With \code{on} these are the clauses below \opt{sos_affinity_threshold} (by default those not derived from hypotheses or the conjecture); with \code{theory} they are the theory axioms Vampire added. For \code{type_classes}, see \cref{sec:hol-guards}. \cls{SaturationAlgorithm::addInputSOSClause} immediate-simplifies them, selects their literals (all of them with \opt{sos_total_selection}) and adds them to active. Set of support is incomplete in general and \cls{Options::complete} reports it so.
+
+\section{Literal selection}\label{sec:sb-literal-selection}
+
+\begin{definition}[Literal selection function]
+A \kwdef{literal selection function} marks, in each clause, the literals that may take part in generating inferences. Superposition remains complete if every clause either has a negative literal selected or has all its maximal literals selected (\cref{ch:superposition}).
+\end{definition}
+
+\cls{LiteralSelector::getSelector} (\file{Kernel/LiteralSelector.cpp}) maps the number given to \opt{selection} (\sopt{s}, default 10) to a selector. Literals are first restricted to the \kw{eligible} ones; the selector then chooses among them and moves the selected literals to the front of the clause.
+
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}p{0.12\textwidth}X@{}}
+\toprule
+\textbf{Value} & \textbf{Selector} \\
+\midrule
+0 & \cls{TotalLiteralSelector}: select every literal. \\
+1 & \cls{MaximalLiteralSelector}: select all maximal literals. \\
+2, 3, 4, 10 & \cls{CompleteBestLiteralSelector} with a comparator chain (below). Complete. \\
+11 & \cls{LookaheadLiteralSelector}: prefer the literal with the fewest possible inferences. Complete. \\
+20--22 & \cls{SpassLiteralSelector}: selection as in SPASS 3.7 (off, if several maximal, always). \\
+30--35 & \cls{ELiteralSelector}: selection functions modelled on E 1.9. \\
+666 & \cls{RndLiteralSelector}: random among complete choices. \\
+1002, 1003, 1004, 1010, 1011, 1666 & The same as 2, 3, 4, 10, 11, 666 without the completeness restriction (\cls{BestLiteralSelector}). \\
+negative $n$ & The selector for $|n|$ with reversed polarity: negative non-equality literals are treated as positive and vice versa. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The comparator chains read left to right, the first one that distinguishes two literals decides:
+\begin{itemize}
+\item 2: ColoredFirst, MaximalSize, Lexicographic.
+\item 3: ColoredFirst, NoPositiveEquality, LeastTopLevelVariables, LeastDistinctVariables, Lexicographic.
+\item 4: ColoredFirst, NoPositiveEquality, LeastTopLevelVariables, LeastVariables, MaximalSize, Lexicographic.
+\item 10 (default): ColoredFirst, NegativeEquality, MaximalSize, Negative, Lexicographic.
+\end{itemize}
+ColoredFirst matters only for interpolation (symbol colours); for ordinary problems the chain starts at the second element.
+
+\begin{invampire}[How the complete selector decides]
+\cls{CompleteBestLiteralSelector::doSelection} sorts the eligible literals best first and computes the maximal literals under the term ordering. If the best literal is negative it is selected alone. Otherwise the selector walks down the ranking: if it meets a negative literal before it has passed every maximal literal, that negative literal is selected alone; if not, all maximal literals are selected. Either outcome satisfies the completeness condition above.
+\end{invampire}
+
+Lookahead selection asks the generating indexes how many inferences each candidate literal would produce and picks the cheapest. Because it needs a running saturation algorithm, it can behave erratically at the start; \opt{lookahaed_delay} (\sopt{lsd}; the option name really is spelled that way) uses a plain selector for the first $n$ selections. Lookahead is not compatible with higher-order problems and is silently replaced by 10 there. \opt{literal_comparison_mode} (\sopt{lcm}) changes how literals are compared; \code{reverse} makes the strategy incomplete.
+
+\section{When the loop stops and what Vampire reports}\label{sec:sb-termination}
+
+The loop ends in one of four ways:
+\begin{enumerate}
+\item \textbf{An empty clause without splits} is derived. \cls{handleEmptyClause} throws \code{RefutationFoundException}.
+\item \textbf{Passive becomes empty} after an unprocessed loop. The set of active clauses is saturated. If \cls{isComplete} holds the result is \code{SATISFIABLE} and, with proofs on, the saturated set is the certificate; otherwise the result is \code{REFUTATION_NOT_FOUND}.
+\item \textbf{A limit} is reached: time (\opt{time_limit}, \sopt{t}, default 60 seconds, written \code{600d}), instructions, memory (\opt{memory_limit}, \sopt{m}, in MB) or activations.
+\item \textbf{AVATAR's \ac{SAT} solver reports unknown}, which can happen with Z3 as the solver; the result is \code{REFUTATION_NOT_FOUND}.
+\end{enumerate}
+
+\begin{invampire}[When is a run complete?]
+\cls{SaturationAlgorithm::isComplete} requires three things: the option settings are complete for this problem (\cls{Options::complete}, computed once in the constructor), no inference was skipped because of symbol colours, and no non-redundant clause was discarded (this is how \ac{LRS} deletions count). \cls{Options::complete} returns false, among other cases, for higher-order problems, any \ac{UWA} mode other than \code{off}, interpreted operations or arithmetic sorts, arrays, non-finite datatypes, answer literals, distinct groups, set of support, forward literal rewriting, equality without superposition, selection values of 1000 or more (except on unit-equality problems), \opt{demodulation_redundancy_check} set to \code{off}, and superposition from variables switched off.
+\end{invampire}
+
+\cls{UIHelper::outputResult} (\file{Shell/UIHelper.cpp}) turns the termination reason into the printed status:
+
+\begin{center}
+\begin{tabularx}{\textwidth}{@{}p{0.27\textwidth}X@{}}
+\toprule
+\textbf{Termination reason} & \textbf{Printed status} \\
+\midrule
+\code{REFUTATION} & \szs{Theorem} if the problem had a conjecture and the refutation's goal affinity is at least ``conjecture''; \szs{ContradictoryAxioms} if it had a conjecture but the refutation does not use it; \szs{Unsatisfiable} if there was no conjecture. Then the proof. \\
+\code{SATISFIABLE} & \szs{CounterSatisfiable} with a conjecture, \szs{Satisfiable} without; then the saturated set or the finite model. \\
+\code{REFUTATION_NOT_FOUND} & \szs{GaveUp}, with an explanation of why the run was incomplete. \\
+\code{TIME_LIMIT} & ``Time limit reached!''; the timer prints \szs{Timeout} (\szs{InstrOut} for the instruction limit). \\
+\code{INAPPROPRIATE} & ``Terminated due to inappropriate strategy.'' (for example \ac{FMB} on arithmetic). \\
+\bottomrule
+\end{tabularx}
+\end{center}
+With \optval{output_mode}{smtcomp} the same reasons print \code{unsat}, \code{sat} or \code{unknown}.
+
+\begin{keypoint}[ContradictoryAxioms is decided after the proof is found]
+Before printing, \code{minimizeAncestorsAndUpdateSelectedStats()} recomputes the goal affinity along the actual proof. A proof that never uses the negated conjecture means the axioms alone are inconsistent, and Vampire says \szs{ContradictoryAxioms}. When comparing two configurations, an extra ``proof'' in one of them may be a refutation of the axioms caused by a clausification bug, so the status must be checked.
+\end{keypoint}
+
+\begin{example}[A saturation as a satisfiability certificate]
+For the satisfiable set $a\neq b$, $f(f(x))=x$, $f(x)\neq x$ the default strategy saturates almost immediately and prints:
+\begin{lstlisting}
+% SZS status Satisfiable for sat
+% SZS output start Saturation.
+cnf(u5,axiom, (f(f(X0)) = X0)).
+cnf(u4,axiom, (a != b)).
+cnf(u6,axiom, (f(X0) != X0)).
+% SZS output end Saturation.
+\end{lstlisting}
+The three clauses are closed under all inferences up to redundancy, and the strategy was complete for this problem, so they witness satisfiability.
+\end{example}

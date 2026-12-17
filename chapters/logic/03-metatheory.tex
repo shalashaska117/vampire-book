@@ -1,0 +1,146 @@
+\chapter{The fundamental theorems}\label{ch:metatheory}
+\chaptertoc
+
+This chapter collects the results that say what a first-order prover can and cannot do. They explain why Vampire looks for refutations, why it may run forever, and why a \szs{Timeout} says nothing about the problem.
+
+\section{Proof systems, soundness and completeness}\label{sec:la-soundness}
+
+\begin{definition}[Derivability]
+A \kwdef{proof system} (or calculus) is a set of inference rules. $\Gamma \vdash F$ means that $F$ can be derived from $\Gamma$ by finitely many rule applications. $\models$ is about truth in all models, $\vdash$ is about syntactic derivations.
+\end{definition}
+
+\begin{definition}[Soundness and completeness]
+A proof system is \kwdef{sound} if $\Gamma \vdash F$ implies $\Gamma \models F$: it derives only consequences. It is \kwdef{complete} if $\Gamma \models F$ implies $\Gamma \vdash F$: it derives every consequence. A refutation calculus is \kwdef{refutationally complete} if it derives $\square$ (or $\bot$) from every unsatisfiable set.
+\end{definition}
+
+\begin{keypoint}[What completeness does and does not give]
+Refutational completeness is the property that matters for provers like Vampire: if the conjecture follows, a refutation exists. It does not say how to find it fast, and it does not say what happens when the conjecture does not follow.
+\end{keypoint}
+
+\section{G\"odel's completeness theorem}\label{sec:la-goedel}
+
+\begin{theorem}[G\"odel 1929]
+There is a sound and complete proof system for first-order logic: $\Gamma \models F$ if and only if $\Gamma \vdash F$.
+\end{theorem}
+
+Every valid first-order formula has a finite proof. This is the foundation of automated theorem proving. Do not confuse it with G\"odel's incompleteness theorems (1931), which concern specific theories such as arithmetic: no consistent, effectively axiomatised theory containing enough arithmetic proves all sentences true in $\mathbb{N}$.
+
+\section{Compactness}\label{sec:la-compactness}
+
+\begin{theorem}[Compactness]
+A set of first-order sentences has a model if and only if every finite subset has a model. Equivalently, if $\Gamma \models F$ then some finite $\Gamma_0 \subseteq \Gamma$ has $\Gamma_0 \models F$.
+\end{theorem}
+
+Compactness follows from completeness, since a proof uses finitely many premises. For a prover it means that a refutation of an infinite clause set (such as the set of all ground instances, \cref{sec:la-herbrand-theorem}) always uses finitely many clauses.
+
+\section{L\"owenheim--Skolem}\label{sec:la-lowenheim}
+
+\begin{theorem}[Downward L\"owenheim--Skolem]
+If a countable set of first-order sentences has a model, it has a countable model.
+\end{theorem}
+
+Combined with compactness: a set with arbitrarily large finite models also has an infinite model, and a set with an infinite model has models of every infinite cardinality. First-order logic cannot express ``the domain is finite'' or ``the domain is exactly $\mathbb{N}$''. For Vampire this explains why some satisfiable problems have only infinite models, which finite model building (\cref{ch:models,ch:fmb}) can never find.
+
+\begin{example}[A satisfiable set without finite models]
+$\forall x\, \neg(x < x)$, $\forall x\,\forall y\,\forall z\,(x < y \land y < z \rightarrow x < z)$, $\forall x\, x < s(x)$. In a finite domain the chain $a < s(a) < s(s(a)) < \dots$ must repeat an element, which together with transitivity gives some $b < b$, contradicting irreflexivity. $\mathbb{N}$ with $<$ and successor is a model.
+\end{example}
+
+\section{Undecidability: Church and Turing}\label{sec:la-undecidability}
+
+\begin{theorem}[Church 1936, Turing 1936]
+Validity of first-order formulas is undecidable: no algorithm takes an arbitrary formula and always answers correctly, in finite time, whether it is valid.
+\end{theorem}
+
+The proof reduces the halting problem (or a similar undecidable problem) to validity: from a machine $M$ one builds a formula valid exactly when $M$ halts. Undecidability holds already for small signatures, for example a single binary predicate.
+
+\section{Semi-decidability and what it means for a prover}\label{sec:la-semidecidability}
+
+\begin{theorem}[Semi-decidability]
+The set of valid first-order formulas is recursively enumerable: there is a procedure that halts with ``valid'' on every valid input. On invalid input it may run forever. Dually, the set of unsatisfiable formulas is recursively enumerable, while the set of satisfiable formulas is not.
+\end{theorem}
+
+A procedure enumerating all proofs is enough, by completeness. A refutationally complete prover with a fair search strategy is such a procedure. This shapes how Vampire's answers must be read.
+
+\begin{keypoint}[Reading Vampire's answers]
+\begin{itemize}
+\item \szs{Theorem} (or \szs{Unsatisfiable} for a set without conjecture): a refutation was found. This is the semi-decidable direction; given enough time, a complete strategy finds it.
+\item \szs{CounterSatisfiable} (or \szs{Satisfiable}): the negated problem has a model. Vampire can only conclude this in special cases: a finite model was found, or the search saturated finitely under a complete strategy with no information discarded.
+\item \szs{Timeout} or \szs{GaveUp}: nothing is known. The conjecture may follow and the proof was not reached, or it may not follow.
+\end{itemize}
+\end{keypoint}
+
+\begin{invampire}
+When the saturation loop runs out of clauses, \cls{SaturationAlgorithm::isComplete} decides the answer. It is true only if \cls{Options::complete} accepts the problem and the settings, and no non-redundant clause was discarded (the clause deletion of \ac{LRS} counts as discarding). Then Vampire reports satisfiability; otherwise it reports \szs{GaveUp}. Settings that break completeness include \opt{selection} values with absolute value at least 1000, \opt{sos} other than \code{off}, axiom selection by \opt{sine_selection} (\file{Shell/SineUtils.cpp} marks the problem as incompletely transformed), and any interpreted arithmetic in the problem. See \cref{ch:saturation-impl,ch:languages}.
+\end{invampire}
+
+\section{Herbrand universe, base and interpretations}\label{sec:la-herbrand}
+
+Herbrand's idea: to test a set of clauses for unsatisfiability, it is enough to look at structures built from the syntax itself.
+
+\begin{definition}[Herbrand universe and base]
+The \kwdef{Herbrand universe} $H_\Sigma$ is the set of ground terms over $\Sigma$ (add one constant if $\Sigma$ has none). The \kwdef{Herbrand base} is the set of ground atoms over $\Sigma$ with arguments from $H_\Sigma$.
+\end{definition}
+
+\begin{definition}[Herbrand interpretation]
+A \kwdef{Herbrand interpretation} has domain $H_\Sigma$ and interprets each function symbol syntactically: $f^{\mathcal{H}}(t_1,\dots,t_n)$ is the term $f(t_1,\dots,t_n)$. Only the predicates are free, so a Herbrand interpretation is just a subset of the Herbrand base: the ground atoms it makes true.
+\end{definition}
+
+\begin{example}
+For $\Sigma = \{a/0, f/1, P/1\}$: $H_\Sigma = \{a, f(a), f(f(a)), \dots\}$, and the Herbrand base is $\{P(a), P(f(a)), \dots\}$. The set $\{P(a), \neg P(f(f(a)))\}$ of ground literals is satisfied by the Herbrand interpretation $\{P(a)\}$.
+\end{example}
+
+\begin{theorem}[Herbrand models suffice for clauses]
+A set of clauses (without equality) is satisfiable if and only if it has a Herbrand model.
+\end{theorem}
+
+With equality, the same holds for Herbrand interpretations modulo a congruence: the domain becomes equivalence classes of ground terms. This is the setting of the model construction behind superposition (\cref{ch:superposition}).
+
+\section{Herbrand's theorem and ground instances}\label{sec:la-herbrand-theorem}
+
+\begin{theorem}[Herbrand]
+A set $S$ of clauses is unsatisfiable if and only if some finite set of ground instances of clauses in $S$ is propositionally unsatisfiable.
+\end{theorem}
+
+A \kwdef{ground instance} of a clause replaces all its variables by ground terms. The theorem reduces first-order unsatisfiability to a sequence of \ac{SAT} problems over growing sets of ground instances.
+
+\begin{example}
+$S = \{\, P(x) \lor Q(x),\ \neg P(a),\ \neg Q(y) \,\}$. The ground instances $P(a) \lor Q(a)$, $\neg P(a)$, $\neg Q(a)$ are propositionally unsatisfiable. Hence $S$ is unsatisfiable.
+\end{example}
+
+The first provers (Gilmore 1960; Davis and Putnam 1960) enumerated ground instances blindly. Resolution with unification (Robinson 1965, \cref{ch:resolution}) avoids guessing instances: unification computes the instance needed at each step. \kw{Instance-based methods} (for example Inst-Gen by Korovin, implemented in iProver) apply Herbrand's theorem directly but guide the instance choice with a \ac{SAT} solver. Vampire is a saturation prover; it no longer contains an Inst-Gen loop (the old option group survives in \file{Shell/Options.cpp} as global subsumption only).
+
+\section{Decidable fragments}\label{sec:la-decidable}
+
+Some syntactic classes of first-order formulas are decidable. A prover can sometimes decide them by saturation or by finite model building.
+\begin{itemize}
+\item \textbf{Propositional logic.} Decidable, \ac{NP}-complete for satisfiability.
+\item \textbf{Monadic first-order logic} (only unary predicates, no function symbols): decidable, also with equality.
+\item \textbf{The Bernays--Sch\"onfinkel class}: sentences with prefix $\exists^* \forall^*$ and no function symbols. After Skolemization only constants appear, so the Herbrand universe is finite and satisfiability reduces to \ac{SAT}. Its clausal form is called \ac{EPR}. Satisfiability is NEXPTIME-complete.
+\item \textbf{The two-variable fragment} and the \textbf{guarded fragment}: decidable fragments related to modal and description logics; resolution with suitable orderings decides some of them.
+\end{itemize}
+
+\begin{invampire}
+\ac{EPR} problems have finite Herbrand universes: a satisfiable \ac{EPR} set has a model with no more elements than it has constants. This bounds the search of finite model building (\optval{saturation_algorithm}{fmb}, \cref{ch:fmb}). \ac{EPR} is a \ac{CASC} division.
+\end{invampire}
+
+\section{Refutational theorem proving}\label{sec:la-refutational}
+
+All the pieces combine into the method Vampire implements.
+
+\begin{definition}[Refutational proof of a conjecture]
+To prove $A_1, \dots, A_n \models G$:
+\begin{enumerate}
+\item form $A_1 \land \dots \land A_n \land \neg G$;
+\item convert it to an equisatisfiable set of clauses (\cref{ch:normal});
+\item derive new clauses with a sound, refutationally complete calculus until $\square$ appears.
+\end{enumerate}
+If $\square$ is derived, the set is unsatisfiable and $G$ follows. If the search ends without $\square$ under a complete strategy, the set is satisfiable and $G$ does not follow.
+\end{definition}
+
+\begin{example}[Socrates]
+Axioms $\forall x\,(\mathit{man}(x) \rightarrow \mathit{mortal}(x))$ and $\mathit{man}(s)$; conjecture $\mathit{mortal}(s)$. Clauses: $\neg \mathit{man}(x) \lor \mathit{mortal}(x)$, $\mathit{man}(s)$, $\neg \mathit{mortal}(s)$. Resolving the first two with $x \mapsto s$ gives $\mathit{mortal}(s)$; resolving with the third gives $\square$.
+\end{example}
+
+\begin{invampire}[Where the conjecture is negated]
+The \ac{TPTP} parser negates a \code{conjecture} as soon as it reads it: \file{Parse/TPTP.cpp} wraps the formula in a \code{NegatedFormula} with inference rule \code{CONJECTURE_NEGATION}. In proofs it appears as a step labelled ``negated conjecture''. A file whose formulas carry no \code{conjecture} role is a satisfiability problem; Vampire then answers \szs{Unsatisfiable} or \szs{Satisfiable} instead of \szs{Theorem} or \szs{CounterSatisfiable}.
+\end{invampire}

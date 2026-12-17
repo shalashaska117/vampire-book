@@ -1,0 +1,52 @@
+\PassOptionsToPackage{obeyspaces}{url}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amsthm,mathtools}
+\usepackage{newpxtext,newpxmath}
+\renewcommand{\ttdefault}{lmtt}
+\usepackage[a4paper,left=24mm,right=24mm,top=27mm,bottom=27mm,headheight=15pt,footskip=12mm]{geometry}
+\usepackage{array,booktabs,longtable,tabularx,multirow}
+\usepackage[table]{xcolor}
+\usepackage{enumitem}
+\usepackage{listings}
+\usepackage{fancyhdr}
+\usepackage{microtype}
+\usepackage{titlesec}
+\usepackage[most]{tcolorbox}
+\usepackage{etoc}
+\usepackage{needspace}
+\usepackage{etoolbox}
+\usepackage[fit]{truncate}
+\usepackage[noautomatic]{imakeidx}
+\makeindex[intoc,columns=2,title=Index]
+\usepackage{xurl}
+\usepackage[colorlinks=true,linkcolor=linkblue,urlcolor=cExternal,citecolor=linkblue,bookmarksnumbered=true,bookmarksopen=true,bookmarksopenlevel=1,bookmarksdepth=3]{hyperref}
+\usepackage{bookmark}
+\usepackage[nameinlink,capitalise,noabbrev]{cleveref}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt plus 1pt}
+\emergencystretch=2em
+\setcounter{tocdepth}{2}
+\setcounter{secnumdepth}{2}
+\makeatletter
+\renewcommand*\l@section{\@dottedtocline{1}{1.5em}{2.9em}}
+\renewcommand*\l@subsection{\@dottedtocline{2}{4.4em}{3.8em}}
+\makeatother
+\setlist{itemsep=2pt,topsep=4pt,leftmargin=1.5em}
+
+% ---------------------------------------------------------------- colours
+% One colour per keyword category. The legend page and the footer show them.
+\definecolor{cConcept}{HTML}{1F5FAD}  % logic and mathematical concepts
+\definecolor{cRule}{HTML}{7B2D8E}     % inference rules and calculus steps
+\definecolor{cOption}{HTML}{A34406}   % Vampire command-line options
+\definecolor{cCode}{HTML}{1B7837}     % source files, classes, functions
+\definecolor{cStatus}{HTML}{00808A}   % SZS statuses and solver answers
+\definecolor{cExternal}{HTML}{375474}       % external links
+\definecolor{cAcr}{HTML}{7A5A00}     % acronyms (link to the glossary)
+\definecolor{linkblue}{HTML}{19384A}
+\definecolor{softgray}{HTML}{F4F5F7}
+
+\input{style/keywords}
+\input{style/acronyms}
+\input{style/layout}
